@@ -77,10 +77,10 @@ export function OnboardingModal({
           id="onboarding-title"
           className="font-sketch mt-2 text-center text-[1.45rem] font-extrabold text-[var(--ink)]"
         >
-          Chào mừng vào sổ Bộp!
+          Chào bạngg!!
         </h1>
         <p className="mt-1 text-center text-[0.86rem] leading-relaxed text-[var(--ink-soft)]">
-          Không cần tài khoản. Chọn chỗ ngồi và tên để bạn kia biết ai đang cốc cốc nhé.
+          Chọn chỗ ngồi và tên để bên kia biết ai đang cốc cốc nhé.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3.5">
@@ -97,11 +97,10 @@ export function OnboardingModal({
                   setSlot(1);
                 }}
                 aria-pressed={slot === 1}
-                className={`sketch-card-btn rounded-[15px_12px_14px_16px] px-3 py-2 text-left text-[0.85rem] ${
-                  slot === 1
-                    ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
-                    : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
-                }`}
+                className={`sketch-card-btn rounded-[15px_12px_14px_16px] px-3 py-2 text-left text-[0.85rem] ${slot === 1
+                  ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
+                  : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
+                  }`}
                 style={{ boxShadow: slot === 1 ? "3px 4px 0 var(--ink)" : "2px 2px 0 var(--ink)" }}
               >
                 <span className="font-sketch block font-bold text-[var(--ink)]">
@@ -120,11 +119,10 @@ export function OnboardingModal({
                   setSlot(2);
                 }}
                 aria-pressed={slot === 2}
-                className={`sketch-card-btn rounded-[13px_16px_12px_15px] px-3 py-2 text-left text-[0.85rem] ${
-                  slot === 2
-                    ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
-                    : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
-                }`}
+                className={`sketch-card-btn rounded-[13px_16px_12px_15px] px-3 py-2 text-left text-[0.85rem] ${slot === 2
+                  ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
+                  : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
+                  }`}
                 style={{ boxShadow: slot === 2 ? "3px 4px 0 var(--ink)" : "2px 2px 0 var(--ink)" }}
               >
                 <span className="font-sketch block font-bold text-[var(--ink)]">
@@ -148,7 +146,7 @@ export function OnboardingModal({
               id="nickname-input"
               type="text"
               maxLength={24}
-              placeholder="Ví dụ: Minh, Bông, Tí..."
+              placeholder="Cho name vô đây👌"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               autoFocus

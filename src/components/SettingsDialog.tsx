@@ -9,7 +9,6 @@ interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   roomCode: string;
-  mode: "supabase" | "local";
   mySlot: MemberSlot;
   myName: string;
   pushSupported: boolean;
@@ -28,7 +27,6 @@ export function SettingsDialog({
   open,
   onClose,
   roomCode,
-  mode,
   mySlot,
   myName,
   pushSupported,
@@ -124,15 +122,6 @@ export function SettingsDialog({
             </p>
             <p className="mt-0.5 text-[0.76rem] text-[var(--ink-soft)] break-all">
               /r/{roomCode}
-              {mode === "supabase" ? (
-                <span className="ml-1.5 inline-block rounded-full border border-[var(--ink)] bg-[#DDF0D6] px-1.5 py-0.2 text-[0.68rem] font-semibold text-[var(--ink)]">
-                  Realtime
-                </span>
-              ) : (
-                <span className="ml-1.5 inline-block rounded-full border border-[var(--ink)] bg-[var(--paper-tint)] px-1.5 py-0.2 text-[0.68rem] font-semibold text-[var(--ink-soft)]">
-                  Chế độ nội bộ
-                </span>
-              )}
             </p>
             <button
               type="button"
@@ -173,67 +162,64 @@ export function SettingsDialog({
           </form>
 
           {/* 3) Push Notification controls + iOS Home Screen guide */}
-          <div className="rounded-[15px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] p-3">
-            <p className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]">
-              Chuông báo khi tắt web
-            </p>
-            {isIosSafariNeedsInstall ? (
-              <div className="mt-1.5 text-[0.79rem] leading-relaxed text-[var(--ink)]">
-                <p className="font-semibold text-[var(--cocoa-point)]">
-                  Để iPhone báo chuông mà không cần tải app:
+          {(isIosSafariNeedsInstall || vapidConfigured) && (
+            <div className="rounded-[15px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] p-3">
+              <p className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]">
+                Chuông báo khi tắt web
+              </p>
+              {isIosSafariNeedsInstall ? (
+                <div className="mt-1.5 text-[0.79rem] leading-relaxed text-[var(--ink)]">
+                  <p className="font-semibold text-[var(--cocoa-point)]">
+                    Để iPhone báo chuông mà không cần tải app:
+                  </p>
+                  <ol className="mt-1 ml-4 list-decimal space-y-0.5 text-[var(--ink-soft)]">
+                    <li>
+                      Bấm nút <strong>Chia sẻ (↗)</strong> ở thanh dưới Safari
+                    </li>
+                    <li>
+                      Chọn <strong>&ldquo;Thêm vào Màn hình chính&rdquo;</strong>
+                    </li>
+                    <li>Mở lại từ icon Bộp! và bấm bật chuông!</li>
+                  </ol>
+                </div>
+              ) : !pushSupported ? (
+                <p className="mt-1 text-[0.78rem] text-[var(--ink-soft)]">
+                  Trình duyệt này chưa hỗ trợ Web Push nền. Bạn vẫn nhận tín hiệu tức thì khi mở trang nhé!
                 </p>
-                <ol className="mt-1 ml-4 list-decimal space-y-0.5 text-[var(--ink-soft)]">
-                  <li>
-                    Bấm nút <strong>Chia sẻ (↗)</strong> ở thanh dưới Safari
-                  </li>
-                  <li>
-                    Chọn <strong>&ldquo;Thêm vào Màn hình chính&rdquo;</strong>
-                  </li>
-                  <li>Mở lại từ icon Bộp! và bấm bật chuông!</li>
-                </ol>
-              </div>
-            ) : !vapidConfigured ? (
-              <p className="mt-1 text-[0.78rem] leading-relaxed text-[var(--ink-soft)]">
-                Máy chủ chưa gắn VAPID key cho chuông báo nền — xem hướng dẫn cấu hình trong{" "}
-                <code>README.md</code>.
-              </p>
-            ) : !pushSupported ? (
-              <p className="mt-1 text-[0.78rem] text-[var(--ink-soft)]">
-                Trình duyệt này chưa hỗ trợ Web Push nền. Bạn vẫn nhận tín hiệu tức thì khi mở trang nhé!
-              </p>
-            ) : (
-              <>
-                <p className="mt-0.5 text-[0.76rem] leading-relaxed text-[var(--ink-soft)]">
-                  Bật để nhận thông báo màn hình khóa lúc tắt web. Chạm vào thông báo là mèo nhảy &amp; kêu lại đúng nhịp!
+              ) : (
+                <>
+                  <p className="mt-0.5 text-[0.76rem] leading-relaxed text-[var(--ink-soft)]">
+                    Bật để nhận thông báo màn hình khóa lúc tắt web. Chạm vào thông báo là mèo nhảy &amp; kêu lại đúng nhịp!
+                  </p>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={onTogglePush}
+                    className={`font-sketch sketch-card-btn mt-2 w-full rounded-[13px] py-2 text-[0.9rem] font-bold ${
+                      pushSubscribed
+                        ? "bg-[var(--paper-tint)] text-[var(--ink)]"
+                        : "bg-[var(--meadow-marker)] text-[var(--paper)]"
+                    }`}
+                    style={{
+                      boxShadow: "3px 3px 0 var(--ink)",
+                      textShadow: pushSubscribed ? "none" : "1px 1px 0 #261F1B",
+                    }}
+                  >
+                    {pushBusy
+                      ? "Đang xử lý…"
+                      : pushSubscribed
+                        ? "Tắt chuông báo nền"
+                        : "Bật chuông báo nền"}
+                  </button>
+                </>
+              )}
+              {pushStatusText && (
+                <p className="mt-1.5 text-[0.75rem] font-medium text-[var(--cocoa-point)]">
+                  {pushStatusText}
                 </p>
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  onClick={onTogglePush}
-                  className={`font-sketch sketch-card-btn mt-2 w-full rounded-[13px] py-2 text-[0.9rem] font-bold ${
-                    pushSubscribed
-                      ? "bg-[var(--paper-tint)] text-[var(--ink)]"
-                      : "bg-[var(--meadow-marker)] text-[var(--paper)]"
-                  }`}
-                  style={{
-                    boxShadow: "3px 3px 0 var(--ink)",
-                    textShadow: pushSubscribed ? "none" : "1px 1px 0 #261F1B",
-                  }}
-                >
-                  {pushBusy
-                    ? "Đang xử lý…"
-                    : pushSubscribed
-                      ? "Tắt chuông báo nền"
-                      : "Bật chuông báo nền"}
-                </button>
-              </>
-            )}
-            {pushStatusText && (
-              <p className="mt-1.5 text-[0.75rem] font-medium text-[var(--cocoa-point)]">
-                {pushStatusText}
-              </p>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* 4) Bongo keyboard typing SFX toggle */}
           <button

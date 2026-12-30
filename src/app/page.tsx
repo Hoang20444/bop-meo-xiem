@@ -89,7 +89,7 @@ export default function HomePage() {
       <main className="notebook-shell items-center justify-center text-center gap-3">
         <div className="flex flex-col items-center">
           <div className="inline-block rounded-full border-2 border-[var(--ink)] bg-[var(--butter-pastel)] px-3 py-0.5 text-[0.75rem] font-semibold text-[var(--ink)] -rotate-2 mb-3">
-            góc nhỏ bạn thân · không quảng cáo
+            góc nhỏ của toi
           </div>
 
           <h1
@@ -99,7 +99,7 @@ export default function HomePage() {
             Bộp!
           </h1>
           <p className="mt-2 max-w-[300px] text-[0.94rem] leading-relaxed text-[var(--ink-soft)]">
-            Một cái nút vẽ tay và bé mèo phấn sáp 360° để hai đứa cốc cốc nhau thật vui — khỏi cần tải thêm app.
+            Một cái nút và bé mèl.
           </p>
         </div>
 
@@ -137,7 +137,7 @@ export default function HomePage() {
             className="font-sketch sketch-card-btn w-full rounded-[20px_17px_22px_18px] bg-[var(--oil-tangerine)] px-6 py-3.5 text-[1.12rem] font-extrabold text-[var(--ink)] disabled:opacity-65"
             style={{ transform: "rotate(-0.6deg)" }}
           >
-            {creating ? "Đang gấp sổ…" : "Mở cuốn sổ riêng cho 2 đứa"}
+            {creating ? "Đang gấp sổ…" : "Mở 1 cuốn sổ mới"}
           </button>
 
           {lastRoom && (

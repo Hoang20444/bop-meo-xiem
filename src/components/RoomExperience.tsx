@@ -672,8 +672,8 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
             {mySlot !== null && (
               <div
                 className={`inline-flex items-center gap-1 rounded-full border-2 border-[var(--ink)] px-2.5 py-0.5 text-[0.74rem] font-semibold min-w-0 transition-colors ${friendOnline
-                    ? "bg-[#DDF0D6] text-[var(--ink)]"
-                    : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
+                  ? "bg-[#DDF0D6] text-[var(--ink)]"
+                  : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
                   }`}
               >
                 {friendOnline ? (
@@ -833,7 +833,6 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           setShowSettings(false);
         }}
         roomCode={roomCode}
-        mode={mode}
         mySlot={mySlot || 1}
         myName={myName}
         pushSupported={pushSupported}
