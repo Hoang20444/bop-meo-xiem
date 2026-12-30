@@ -1,0 +1,206 @@
+{
+  "source": "C:\\Users\\nvhoa\\.gemini\\antigravity\\brain\\2bdaa8fc-5b1e-475c-ab6b-fda9a5708cb4\\.user_uploaded\\media_1798626519590_51a903bd.jpg",
+  "canvasSize": 320,
+  "baselineY": 294,
+  "count": 18,
+  "sprites": {
+    "idle_open": {
+      "file": "/assets/cat/idle_open.png",
+      "origin": "cell(3,3)",
+      "bbox": [
+        46,
+        70,
+        273,
+        294
+      ],
+      "baselineY": 294
+    },
+    "idle_blink": {
+      "file": "/assets/cat/idle_blink.png",
+      "origin": "cell(3,3)+eyes(4,1)",
+      "bbox": [
+        46,
+        70,
+        273,
+        294
+      ],
+      "baselineY": 294
+    },
+    "bongo_left": {
+      "file": "/assets/cat/bongo_left.png",
+      "origin": "cell(4,0)",
+      "bbox": [
+        28,
+        88,
+        292,
+        294
+      ],
+      "baselineY": 294
+    },
+    "bongo_right": {
+      "file": "/assets/cat/bongo_right.png",
+      "origin": "mirror(cell(4,0))",
+      "bbox": [
+        28,
+        88,
+        292,
+        294
+      ],
+      "baselineY": 294
+    },
+    "bongo_both": {
+      "file": "/assets/cat/bongo_both.png",
+      "origin": "cell(3,0)",
+      "bbox": [
+        36,
+        70,
+        283,
+        294
+      ],
+      "baselineY": 294
+    },
+    "walk_1": {
+      "file": "/assets/cat/walk_1.png",
+      "origin": "cell(0,0)",
+      "bbox": [
+        38,
+        70,
+        281,
+        294
+      ],
+      "baselineY": 294
+    },
+    "walk_2": {
+      "file": "/assets/cat/walk_2.png",
+      "origin": "cell(2,0)",
+      "bbox": [
+        70,
+        70,
+        249,
+        294
+      ],
+      "baselineY": 294
+    },
+    "peek_edge": {
+      "file": "/assets/cat/peek_edge.png",
+      "origin": "rotate_peek(cell(3,3))",
+      "bbox": [
+        0,
+        70,
+        148,
+        294
+      ],
+      "baselineY": 294
+    },
+    "laugh_happy": {
+      "file": "/assets/cat/laugh_happy.png",
+      "origin": "cell(1,1)",
+      "bbox": [
+        55,
+        70,
+        264,
+        294
+      ],
+      "baselineY": 294
+    },
+    "shy_blush": {
+      "file": "/assets/cat/shy_blush.png",
+      "origin": "cell(4,1)",
+      "bbox": [
+        35,
+        70,
+        285,
+        294
+      ],
+      "baselineY": 294
+    },
+    "angry_pout": {
+      "file": "/assets/cat/angry_pout.png",
+      "origin": "cell(3,1)",
+      "bbox": [
+        47,
+        70,
+        272,
+        294
+      ],
+      "baselineY": 294
+    },
+    "surprised": {
+      "file": "/assets/cat/surprised.png",
+      "origin": "cell(2,3)",
+      "bbox": [
+        42,
+        70,
+        278,
+        294
+      ],
+      "baselineY": 294
+    },
+    "sleep_loaf": {
+      "file": "/assets/cat/sleep_loaf.png",
+      "origin": "cell(0,3)",
+      "bbox": [
+        37,
+        80,
+        283,
+        294
+      ],
+      "baselineY": 294
+    },
+    "hold_heart": {
+      "file": "/assets/cat/hold_heart.png",
+      "origin": "cell(4,3)",
+      "bbox": [
+        36,
+        70,
+        283,
+        294
+      ],
+      "baselineY": 294
+    },
+    "roll_play": {
+      "file": "/assets/cat/roll_play.png",
+      "origin": "mirror(cell(3,2))",
+      "bbox": [
+        41,
+        70,
+        279,
+        294
+      ],
+      "baselineY": 294
+    },
+    "confused_tilt": {
+      "file": "/assets/cat/confused_tilt.png",
+      "origin": "cell(4,2)",
+      "bbox": [
+        52,
+        70,
+        268,
+        294
+      ],
+      "baselineY": 294
+    },
+    "water_flower": {
+      "file": "/assets/cat/water_flower.png",
+      "origin": "cell(1,3)",
+      "bbox": [
+        22,
+        76,
+        298,
+        294
+      ],
+      "baselineY": 294
+    },
+    "flower_friend": {
+      "file": "/assets/cat/flower_friend.png",
+      "origin": "cell(0,2)",
+      "bbox": [
+        38,
+        78,
+        281,
+        294
+      ],
+      "baselineY": 294
+    }
+  }
+}

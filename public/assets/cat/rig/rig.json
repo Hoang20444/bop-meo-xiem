@@ -1,0 +1,43 @@
+{
+  "canvasSize": 320,
+  "baselineY": 294,
+  "pivots": {
+    "head": [
+      148,
+      196
+    ],
+    "tail": [
+      220,
+      248
+    ],
+    "leftPaw": [
+      98,
+      224
+    ],
+    "rightPaw": [
+      198,
+      224
+    ]
+  },
+  "faces": [
+    "face_neutral",
+    "face_half_blink",
+    "face_blink",
+    "face_happy_squint",
+    "face_laugh_open",
+    "face_surprised",
+    "face_wink",
+    "face_sleepy",
+    "face_grumpy",
+    "face_shy",
+    "face_pickup",
+    "face_falling",
+    "face_dizzy",
+    "face_land_squish"
+  ],
+  "props": [
+    "prop_flower_pot",
+    "prop_heart",
+    "prop_watering_can"
+  ]
+}
