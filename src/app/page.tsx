@@ -193,7 +193,7 @@ export default function HomePage() {
                     setCodeInput(e.target.value);
                     if (joinError) setJoinError(null);
                   }}
-                  className="min-w-0 flex-1 rounded-[10px] border-2 border-[var(--ink)] bg-[#FFFCF5] px-2.5 py-1.5 text-[0.84rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
+                  className="min-w-0 flex-1 rounded-[10px] border-2 border-[var(--ink)] bg-[#FFFCF5] px-2.5 py-1.5 text-[16px] sm:text-[0.84rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
                 />
                 <button
                   type="submit"

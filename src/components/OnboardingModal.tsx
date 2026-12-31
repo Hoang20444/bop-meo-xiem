@@ -180,7 +180,7 @@ export function OnboardingModal({
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               autoFocus
-              className="w-full rounded-[13px_15px_12px_14px] border-[2.5px] border-[var(--ink)] bg-[#FFFCF5] px-3.5 py-2.5 text-[0.95rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
+              className="w-full rounded-[13px_15px_12px_14px] border-[2.5px] border-[var(--ink)] bg-[#FFFCF5] px-3.5 py-2.5 text-[16px] sm:text-[0.95rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
             />
             {error && (
               <p className="mt-1 text-[0.78rem] font-medium text-[#B84122]">

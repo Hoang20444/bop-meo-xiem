@@ -1494,7 +1494,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               }}
               placeholder={`Nhắn gì đó cho ${friendName}…`}
               aria-label="Ô nhập tin nhắn gửi qua bé mèo"
-              className="w-full rounded-[15px_17px_14px_16px] border-[2.4px] border-[var(--ink)] bg-[#FFFCF5] py-2.5 pl-3.5 pr-9 text-[0.9rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/75 shadow-[2px_3px_0_var(--ink)] focus-visible:outline-offset-2 disabled:opacity-60"
+              className="w-full rounded-[15px_17px_14px_16px] border-[2.4px] border-[var(--ink)] bg-[#FFFCF5] py-2.5 pl-3.5 pr-9 text-[16px] sm:text-[0.9rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/75 shadow-[2px_3px_0_var(--ink)] focus-visible:outline-offset-2 disabled:opacity-60"
             />
             {draft.length > 0 && (
               <button

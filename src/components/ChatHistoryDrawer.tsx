@@ -159,7 +159,7 @@ export function ChatHistoryDrawer({
         </div>
 
         {/* Scrollable timeline */}
-        <div className="flex-1 overflow-y-auto px-3.5 py-3 flex flex-col gap-2">
+        <div className="flex-1 overflow-y-auto scroll-panel-y px-3.5 py-3 flex flex-col gap-2">
           {tableMissing && (
             <div className="rounded-[14px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)]/65 px-3 py-2 text-[0.76rem] leading-relaxed text-[var(--ink)]">
               Chưa tạo bảng <code>messages</code> trên Supabase — bạn chạy lại{" "}
@@ -314,7 +314,7 @@ export function ChatHistoryDrawer({
               }
             }}
             placeholder={`Nhắn tiếp cho ${friendName}…`}
-            className="min-w-0 flex-1 rounded-[14px] border-[2.2px] border-[var(--ink)] bg-[#FFFCF5] px-3 py-2 text-[0.88rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
+            className="min-w-0 flex-1 rounded-[14px] border-[2.2px] border-[var(--ink)] bg-[#FFFCF5] px-3 py-2 text-[16px] sm:text-[0.88rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/70"
           />
           <button
             type="submit"

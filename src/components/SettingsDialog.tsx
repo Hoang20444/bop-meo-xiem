@@ -112,7 +112,7 @@ export function SettingsDialog({
       onClose={onClose}
       {...({ closedby: "any" } as Record<string, string>)}
     >
-      <div className="sketch-dialog-sheet max-h-[88dvh] overflow-y-auto">
+      <div className="sketch-dialog-sheet max-h-[88dvh] overflow-y-auto scroll-panel-y">
         <span aria-hidden="true" className="washi-tape" />
 
         <div className="flex items-center justify-between mt-1 mb-3">
@@ -177,7 +177,7 @@ export function SettingsDialog({
                 maxLength={24}
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                className="flex-1 min-w-0 rounded-[12px] border-[2.3px] border-[var(--ink)] bg-[#FFFCF5] px-3 py-2 text-[0.88rem] font-medium text-[var(--ink)]"
+                className="flex-1 min-w-0 rounded-[12px] border-[2.3px] border-[var(--ink)] bg-[#FFFCF5] px-3 py-2 text-[16px] sm:text-[0.88rem] font-medium text-[var(--ink)]"
               />
               <button
                 type="submit"
