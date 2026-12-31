@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatRoomCodeDisplay, type MemberSlot } from "@/lib/types";
+import { BGM_TRACKS, type BgmTrackId } from "@/lib/bgmEngine";
 import { soundEngine } from "@/lib/soundEngine";
 import { CloseIcon } from "./HandIcons";
 
@@ -22,6 +23,12 @@ interface SettingsDialogProps {
   onTogglePush: () => Promise<void>;
   keySfxEnabled: boolean;
   onToggleKeySfx: () => void;
+  bgmEnabled: boolean;
+  bgmTrack: BgmTrackId;
+  bgmVolume: number;
+  onToggleBgm: () => void;
+  onSelectBgmTrack: (track: BgmTrackId) => void;
+  onChangeBgmVolume: (volume: number) => void;
 }
 
 export function SettingsDialog({
@@ -41,6 +48,12 @@ export function SettingsDialog({
   onTogglePush,
   keySfxEnabled,
   onToggleKeySfx,
+  bgmEnabled,
+  bgmTrack,
+  bgmVolume,
+  onToggleBgm,
+  onSelectBgmTrack,
+  onChangeBgmVolume,
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [nameInput, setNameInput] = useState(myName);
@@ -284,7 +297,74 @@ export function SettingsDialog({
             </div>
           )}
 
-          {/* 4) Bongo keyboard typing SFX toggle */}
+          {/* 4) Cozy procedural BGM controls */}
+          <div className="rounded-[15px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]">
+                Nhạc nền êm tai
+              </p>
+              <button
+                type="button"
+                onClick={onToggleBgm}
+                aria-pressed={bgmEnabled}
+                className={`font-sketch rounded-full border-[1.8px] border-[var(--ink)] px-3 py-0.5 text-[0.74rem] font-bold cursor-pointer ${
+                  bgmEnabled
+                    ? "bg-[var(--meadow-marker)]/70 text-[var(--ink)]"
+                    : "bg-[var(--paper-tint)] text-[var(--ink-soft)]"
+                }`}
+              >
+                {bgmEnabled ? "BẬT" : "TẮT"}
+              </button>
+            </div>
+
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {BGM_TRACKS.map((t) => {
+                const active = bgmEnabled && bgmTrack === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectBgmTrack(t.id)}
+                    className={`font-sketch rounded-[10px] border-[1.8px] border-[var(--ink)] px-1.5 py-1.5 text-[0.76rem] font-bold cursor-pointer ${
+                      active
+                        ? "bg-[var(--butter-pastel)] text-[var(--ink)] shadow-[1px_1px_0_var(--ink)] translate-y-[1px]"
+                        : "bg-[#FFFCF5] text-[var(--ink-soft)] shadow-[2px_2px_0_var(--ink)]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="mt-1.5 text-[0.72rem] text-[var(--ink-soft)]">
+              {BGM_TRACKS.find((t) => t.id === bgmTrack)?.desc}
+            </p>
+
+            <div className="mt-2 flex items-center gap-2">
+              <label
+                htmlFor="bgm-volume-slider"
+                className="text-[0.74rem] font-semibold text-[var(--ink)] shrink-0"
+              >
+                Âm lượng
+              </label>
+              <input
+                id="bgm-volume-slider"
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(bgmVolume * 100)}
+                onChange={(e) => onChangeBgmVolume(Number(e.target.value) / 100)}
+                className="min-w-0 flex-1 accent-[var(--oil-tangerine)] cursor-pointer"
+              />
+              <span className="w-9 text-right text-[0.72rem] font-semibold text-[var(--ink-soft)] tabular-nums shrink-0">
+                {Math.round(bgmVolume * 100)}%
+              </span>
+            </div>
+          </div>
+
+          {/* 5) Bongo keyboard typing SFX toggle */}
           <button
             type="button"
             onClick={onToggleKeySfx}

@@ -23,6 +23,7 @@ import {
 } from "@/lib/types";
 import { upsertNotebookShelf } from "@/lib/notebookShelf";
 import { soundEngine } from "@/lib/soundEngine";
+import { bgmEngine, type BgmTrackId } from "@/lib/bgmEngine";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
 import { useVisualViewport } from "@/lib/useVisualViewport";
 import { SketchFilters } from "./SketchFilters";
@@ -166,6 +167,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [selectedKind, setSelectedKind] = useState<KnockKind>("knock");
   const [muted, setMuted] = useState(false);
   const [keySfxEnabled, setKeySfxEnabled] = useState(true);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
+  const [bgmTrack, setBgmTrack] = useState<BgmTrackId>("sunny");
+  const [bgmVolume, setBgmVolume] = useState(0.38);
 
   // Live shared drawing mode state
   const [drawMode, setDrawMode] = useState(false);
@@ -618,6 +622,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   useEffect(() => {
     setMuted(soundEngine.isMuted());
     setKeySfxEnabled(soundEngine.isKeySfxEnabled());
+    setBgmEnabled(bgmEngine.isEnabled());
+    setBgmTrack(bgmEngine.getTrack());
+    setBgmVolume(bgmEngine.getVolume());
 
     const ua = navigator.userAgent;
     const isIos = /iPad|iPhone|iPod/.test(ua);
@@ -1398,6 +1405,33 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     if (!next) soundEngine.playToggle(true);
   };
 
+  // Cozy procedural BGM lifecycle: start on first user gesture, pause when hidden
+  useEffect(() => {
+    const tryStart = () => {
+      soundEngine.unlock();
+      bgmEngine.startIfEnabled();
+    };
+    bgmEngine.startIfEnabled();
+
+    window.addEventListener("pointerdown", tryStart, { passive: true });
+    window.addEventListener("keydown", tryStart);
+    const onVis = () => {
+      if (document.visibilityState === "hidden") {
+        bgmEngine.pauseForHidden();
+      } else {
+        bgmEngine.resumeFromVisible();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      window.removeEventListener("pointerdown", tryStart);
+      window.removeEventListener("keydown", tryStart);
+      document.removeEventListener("visibilitychange", onVis);
+      bgmEngine.stop(0.2);
+    };
+  }, []);
+
   const toggleKeySfx = () => {
     soundEngine.unlock();
     const next = !keySfxEnabled;
@@ -1406,6 +1440,31 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     soundEngine.playToggle(next);
     if (next) {
       soundEngine.playKeyThock("left");
+    }
+  };
+
+  const handleToggleBgm = () => {
+    soundEngine.unlock();
+    const next = !bgmEnabled;
+    bgmEngine.setEnabled(next);
+    setBgmEnabled(next);
+    soundEngine.playToggle(next);
+  };
+
+  const handleSelectBgmTrack = (track: BgmTrackId) => {
+    soundEngine.unlock();
+    bgmEngine.setTrack(track);
+    setBgmTrack(track);
+    setBgmEnabled(true);
+    soundEngine.playButtonClick(true);
+  };
+
+  const handleChangeBgmVolume = (vol: number) => {
+    soundEngine.unlock();
+    bgmEngine.setVolume(vol);
+    setBgmVolume(vol);
+    if (bgmEnabled) {
+      bgmEngine.startIfEnabled();
     }
   };
 
@@ -2017,6 +2076,12 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         onTogglePush={handleTogglePush}
         keySfxEnabled={keySfxEnabled}
         onToggleKeySfx={toggleKeySfx}
+        bgmEnabled={bgmEnabled}
+        bgmTrack={bgmTrack}
+        bgmVolume={bgmVolume}
+        onToggleBgm={handleToggleBgm}
+        onSelectBgmTrack={handleSelectBgmTrack}
+        onChangeBgmVolume={handleChangeBgmVolume}
       />
     </>
   );

@@ -23,6 +23,10 @@ class SketchbookSoundEngine {
   private masterGain: GainNode | null = null;
   private dryGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicDuckBus: GainNode | null = null;
+  private musicReverbSend: GainNode | null = null;
+  private duckRecoverTimer: number | null = null;
   private whiteNoiseBuffer: AudioBuffer | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
   private muted = false;
@@ -88,6 +92,42 @@ class SketchbookSoundEngine {
     }
   }
 
+  public getMusicRouting(): {
+    ctx: AudioContext;
+    musicBus: GainNode;
+    pinkNoiseBuffer: AudioBuffer | null;
+  } | null {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.musicBus) return null;
+    return { ctx, musicBus: this.musicBus, pinkNoiseBuffer: this.pinkNoiseBuffer };
+  }
+
+  public setMusicGain(linearGain: number, rampSec = 0.08): void {
+    if (!this.ctx || !this.musicBus) return;
+    const t = this.ctx.currentTime;
+    const target = Math.max(0.0001, linearGain);
+    this.musicBus.gain.cancelScheduledValues(t);
+    this.musicBus.gain.setTargetAtTime(target, t, Math.max(0.015, rampSec / 3));
+  }
+
+  /** Smoothly dips music ~-5.5 dB under prominent cat/knock SFX without altering user slider */
+  public duckMusic(holdMs = 520): void {
+    if (!this.ctx || !this.musicDuckBus || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.musicDuckBus.gain.cancelScheduledValues(t);
+    this.musicDuckBus.gain.setTargetAtTime(0.53, t, 0.035);
+    if (this.duckRecoverTimer !== null) {
+      window.clearTimeout(this.duckRecoverTimer);
+    }
+    this.duckRecoverTimer = window.setTimeout(() => {
+      this.duckRecoverTimer = null;
+      if (!this.ctx || !this.musicDuckBus) return;
+      const now = this.ctx.currentTime;
+      this.musicDuckBus.gain.cancelScheduledValues(now);
+      this.musicDuckBus.gain.setTargetAtTime(1.0, now, 0.16);
+    }, holdMs);
+  }
+
   private makeSoftClipCurve(drive = 1.45): Float32Array<ArrayBuffer> {
     const n = 2048;
     const buffer = new ArrayBuffer(n * 4);
@@ -146,8 +186,21 @@ class SketchbookSoundEngine {
       const reverbSend = ctx.createGain();
       reverbSend.gain.value = 0.22;
 
+      const musicBus = ctx.createGain();
+      musicBus.gain.value = 0.0001;
+
+      const musicDuckBus = ctx.createGain();
+      musicDuckBus.gain.value = 1.0;
+
+      const musicReverbSend = ctx.createGain();
+      musicReverbSend.gain.value = 0.26;
+
       dryGain.connect(highpass);
       reverbSend.connect(convolver);
+      musicBus.connect(musicDuckBus);
+      musicDuckBus.connect(highpass);
+      musicDuckBus.connect(musicReverbSend);
+      musicReverbSend.connect(convolver);
       convolver.connect(highpass);
       highpass.connect(softClip);
       softClip.connect(warmthLp);
@@ -158,6 +211,9 @@ class SketchbookSoundEngine {
       this.ctx = ctx;
       this.dryGain = dryGain;
       this.reverbSend = reverbSend;
+      this.musicBus = musicBus;
+      this.musicDuckBus = musicDuckBus;
+      this.musicReverbSend = musicReverbSend;
       this.masterGain = masterGain;
       this.whiteNoiseBuffer = this.createWhiteNoiseBuffer(ctx, 1.0);
       this.pinkNoiseBuffer = this.createPinkNoiseBuffer(ctx, 1.2);
@@ -622,6 +678,7 @@ class SketchbookSoundEngine {
   public playSuccessChime(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.canSpawnVoice()) return;
+    this.duckMusic(420);
     const t = ctx.currentTime;
     this.trackVoice(0.45);
     this.triggerKalimbaNote(PENTATONIC_C5[0], t, 0.13, 0.34, -0.1, 0.36);
@@ -895,6 +952,7 @@ class SketchbookSoundEngine {
   public playPurr(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.canSpawnVoice() || !this.pinkNoiseBuffer) return;
+    this.duckMusic(700);
     const t = ctx.currentTime;
     const dur = 0.72;
     this.trackVoice(dur + 0.08);
@@ -1050,6 +1108,7 @@ class SketchbookSoundEngine {
   public playDropLand(dizzy = false): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.canSpawnVoice()) return;
+    this.duckMusic(460);
     const t = ctx.currentTime;
     this.trackVoice(dizzy ? 0.56 : 0.22);
 
@@ -1234,6 +1293,7 @@ class SketchbookSoundEngine {
   }
 
   public playKind(kind: KnockKind, intensity = 0.42): void {
+    this.duckMusic(520);
     switch (kind) {
       case "knock":
         this.playKnock(intensity);
