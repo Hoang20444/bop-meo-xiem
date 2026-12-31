@@ -334,3 +334,64 @@ export function buildMessagePushCopy(
     body: preview,
   };
 }
+
+export interface DrawPoint {
+  u: number; // centered uniform X coordinate relative to min(W, H * 0.48)
+  v: number; // centered uniform Y coordinate relative to min(W, H * 0.48)
+}
+
+export interface DrawStroke {
+  id: string;
+  senderSlot: MemberSlot;
+  color: string;
+  size: number; // logical stroke width at scale=390 (e.g. 3.5, 6.5, 12.5)
+  eraser?: boolean;
+  points: DrawPoint[];
+}
+
+export type DrawBroadcastEvent =
+  | {
+      kind: "stroke_start";
+      senderSlot: MemberSlot;
+      senderName: string;
+      stroke: DrawStroke;
+    }
+  | {
+      kind: "stroke_points";
+      senderSlot: MemberSlot;
+      strokeId: string;
+      points: DrawPoint[];
+    }
+  | {
+      kind: "stroke_end";
+      senderSlot: MemberSlot;
+      strokeId: string;
+    }
+  | {
+      kind: "undo";
+      senderSlot: MemberSlot;
+      strokeId: string;
+    }
+  | {
+      kind: "clear";
+      senderSlot: MemberSlot;
+      senderName: string;
+    }
+  | {
+      kind: "sync_request";
+      senderSlot: MemberSlot;
+    }
+  | {
+      kind: "sync_state";
+      senderSlot: MemberSlot;
+      strokes: DrawStroke[];
+    };
+
+export const DRAW_PALETTE = [
+  { id: "ink", label: "Nâu mực", hex: "#5A4337" },
+  { id: "tangerine", label: "Cam đào", hex: "#E38666" },
+  { id: "blush", label: "Hồng phấn", hex: "#F08A92" },
+  { id: "meadow", label: "Xanh lá", hex: "#7EB362" },
+  { id: "sky", label: "Xanh trời", hex: "#6AAFD6" },
+  { id: "butter", label: "Vàng nắng", hex: "#E8B84B" },
+] as const;

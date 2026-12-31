@@ -6,11 +6,13 @@ import {
   buildCatInteractCopy,
   computeMessageBubbleDurationMs,
   detectMessageMood,
+  DRAW_PALETTE,
   KNOCK_KIND_MAP,
   type CatDragEvent,
   type CatInteractAction,
   type CatInteractEvent,
   type ChatMessage,
+  type DrawBroadcastEvent,
   type KnockEvent,
   type KnockKind,
   type MemberSlot,
@@ -28,12 +30,22 @@ import {
   type CatDragSyncPayload,
   type CatSpeechBubble,
 } from "./CanvasBongoCat";
+import { DrawingCanvas, type DrawingCanvasHandle } from "./DrawingCanvas";
 import { BoopButton } from "./BoopButton";
 import { KindSelector } from "./KindSelector";
 import { ChatHistoryDrawer } from "./ChatHistoryDrawer";
 import { OnboardingModal } from "./OnboardingModal";
 import { SettingsDialog } from "./SettingsDialog";
-import { ChatHistoryIcon, GearIcon, SoundIcon, TinyCatEars } from "./HandIcons";
+import {
+  ChatHistoryIcon,
+  EraserIcon,
+  GearIcon,
+  PencilIcon,
+  SoundIcon,
+  TinyCatEars,
+  TrashMiniIcon,
+  UndoIcon,
+} from "./HandIcons";
 
 interface RoomExperienceProps {
   roomCode: string;
@@ -148,6 +160,16 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [selectedKind, setSelectedKind] = useState<KnockKind>("knock");
   const [muted, setMuted] = useState(false);
   const [keySfxEnabled, setKeySfxEnabled] = useState(true);
+
+  // Live shared drawing mode state
+  const [drawMode, setDrawMode] = useState(false);
+  const [drawColor, setDrawColor] = useState<string>(DRAW_PALETTE[0].hex);
+  const [drawSize, setDrawSize] = useState<number>(6.5);
+  const [drawEraser, setDrawEraser] = useState(false);
+  const [strokeCounts, setStrokeCounts] = useState({ total: 0, mine: 0 });
+  const [partnerDrawing, setPartnerDrawing] = useState(false);
+  const drawControllerRef = useRef<DrawingCanvasHandle | null>(null);
+  const lastPartnerDrawToastRef = useRef(0);
 
   // Hybrid Canvas Bongo-Cat state
   const [catSignal, setCatSignal] = useState<CatActionSignal | null>(null);
@@ -508,6 +530,42 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     [friendName, showBubble],
   );
 
+  // Live shared drawing broadcast handlers
+  const handleLocalDrawBroadcast = useCallback((ev: DrawBroadcastEvent) => {
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "draw_event",
+      payload: ev,
+    });
+    localBroadcastRef.current?.postMessage({ type: "draw_event", event: ev });
+  }, []);
+
+  const handleIncomingDrawEvent = useCallback(
+    (ev: DrawBroadcastEvent) => {
+      if (!ev || ev.senderSlot === mySlot) return;
+      drawControllerRef.current?.handleRemoteEvent(ev);
+      if (ev.kind === "clear") {
+        soundEngine.playPaperFlip(false);
+        showToast(`${ev.senderName} vừa xóa bảng vẽ`);
+      }
+    },
+    [mySlot, showToast],
+  );
+
+  const handlePartnerDrawing = useCallback(
+    (drawing: boolean, senderName?: string) => {
+      setPartnerDrawing(drawing);
+      if (drawing && senderName) {
+        const now = Date.now();
+        if (now - lastPartnerDrawToastRef.current > 18000) {
+          lastPartnerDrawToastRef.current = now;
+          showToast(`${senderName} đang vẽ nè!`);
+        }
+      }
+    },
+    [showToast],
+  );
+
   // Emit local cat interaction to partner (Realtime + rate-limited Web Push when offline)
   const emitCatInteraction = useCallback(
     (action: CatInteractAction) => {
@@ -766,6 +824,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         .on("broadcast", { event: "cat_drag" }, ({ payload }) => {
           handleIncomingCatDrag(payload as CatDragEvent);
         })
+        .on("broadcast", { event: "draw_event" }, ({ payload }) => {
+          handleIncomingDrawEvent(payload as DrawBroadcastEvent);
+        })
         .on("broadcast", { event: "chat_message" }, ({ payload }) => {
           handleIncomingChatMessage(payload as ChatMessage);
         })
@@ -840,6 +901,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               event: "member_joined",
               payload: { slot: mySlot, nickname: myName },
             });
+            drawControllerRef.current?.requestSync();
           }
         });
 
@@ -861,6 +923,8 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           handleIncomingCatInteract(msg.event as CatInteractEvent);
         } else if (msg?.type === "cat_drag" && msg.event) {
           handleIncomingCatDrag(msg.event as CatDragEvent);
+        } else if (msg?.type === "draw_event" && msg.event) {
+          handleIncomingDrawEvent(msg.event as DrawBroadcastEvent);
         } else if (msg?.type === "chat_message" && msg.message) {
           handleIncomingChatMessage(msg.message as ChatMessage);
         } else if (msg?.type === "chat_delete" && typeof msg.id === "string") {
@@ -896,6 +960,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       };
       bc.postMessage({ type: "ping", slot: mySlot, name: myName });
       bc.postMessage({ type: "member_joined", slot: mySlot, nickname: myName });
+      drawControllerRef.current?.requestSync();
       localBroadcastRef.current = bc;
       return () => {
         bc.close();
@@ -907,6 +972,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     handleIncomingCatInteract,
     handleIncomingChatDelete,
     handleIncomingChatMessage,
+    handleIncomingDrawEvent,
     mode,
     myName,
     mySlot,
@@ -1350,7 +1416,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       <SketchFilters />
 
       <main className={`notebook-shell${keyboardOpen ? " keyboard-open" : ""}`}>
-        <header data-cat-obstacle className="relative z-10 flex items-center justify-between gap-2 shrink-0">
+        <header data-cat-obstacle className="relative z-30 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Link
               href="/"
@@ -1377,12 +1443,14 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
                     className="inline-block w-2 h-2 rounded-full bg-[var(--ink-soft)]/50 shrink-0"
                   />
                 )}
-                <span className="truncate max-w-[132px]">
-                  {partnerTyping
-                    ? `${friendName} đang gõ…`
-                    : friendOnline
-                      ? `${friendName} đang mở`
-                      : friendName}
+                <span className="truncate max-w-[84px] sm:max-w-[132px]">
+                  {partnerDrawing
+                    ? `${friendName} đang vẽ…`
+                    : partnerTyping
+                      ? `${friendName} đang gõ…`
+                      : friendOnline
+                        ? `${friendName} đang mở`
+                        : friendName}
                 </span>
               </div>
             )}
@@ -1393,7 +1461,27 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               type="button"
               onClick={() => {
                 soundEngine.unlock();
+                const next = !drawMode;
+                soundEngine.playPaperFlip(next);
+                if (next && document.activeElement instanceof HTMLElement) {
+                  document.activeElement.blur();
+                }
+                setDrawMode(next);
+              }}
+              aria-label={drawMode ? "Tắt chế độ vẽ màn hình" : "Bật chế độ vẽ màn hình"}
+              aria-pressed={drawMode}
+              className={`sketch-icon-btn w-10 h-10 ${
+                drawMode ? "!bg-[var(--butter-pastel)]" : ""
+              }`}
+            >
+              <PencilIcon className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
                 soundEngine.playPaperFlip(true);
+                setDrawMode(false);
                 setUnreadCount(0);
                 setShowHistory(true);
               }}
@@ -1421,6 +1509,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               onClick={() => {
                 soundEngine.unlock();
                 soundEngine.playPaperFlip(true);
+                setDrawMode(false);
                 setShowSettings(true);
               }}
               aria-label="Mở cài đặt phòng và chuông báo"
@@ -1521,7 +1610,12 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
                 }
               />
 
-              <div data-cat-obstacle className="relative z-10 flex w-full max-w-[296px] flex-col items-center gap-1">
+              <div
+                data-cat-obstacle
+                className={`relative z-10 flex w-full max-w-[296px] flex-col items-center gap-1 transition-opacity ${
+                  drawMode ? "opacity-25 pointer-events-none" : ""
+                }`}
+              >
                 <BoopButton
                   kind={selectedKind}
                   compact={keyboardOpen}
@@ -1538,43 +1632,183 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           )}
         </section>
 
-        <footer data-cat-obstacle className="relative z-10 flex flex-col gap-2 shrink-0 w-full">
-          {!keyboardOpen && (
-            <KindSelector selected={selectedKind} onSelect={setSelectedKind} />
+        <footer data-cat-obstacle className="relative z-30 flex flex-col gap-2 shrink-0 w-full">
+          {drawMode ? (
+            <div
+              role="toolbar"
+              aria-label="Thanh công cụ vẽ chung"
+              className="flex flex-col gap-2 rounded-[18px_20px_17px_19px] border-[2.5px] border-[var(--ink)] bg-[var(--paper)] p-2.5 shadow-[3px_4px_0_var(--ink)]"
+            >
+              {/* Row 1: Pastel colors + Eraser */}
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  {DRAW_PALETTE.map((swatch) => {
+                    const active = !drawEraser && drawColor === swatch.hex;
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        aria-label={`Chọn màu ${swatch.label}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          soundEngine.unlock();
+                          soundEngine.playToggle(true);
+                          setDrawEraser(false);
+                          setDrawColor(swatch.hex);
+                        }}
+                        className={`h-8 w-8 rounded-full border-[2.3px] border-[var(--ink)] cursor-pointer transition-transform ${
+                          active
+                            ? "scale-110 shadow-[0_0_0_2px_var(--paper),0_0_0_4px_var(--ink)]"
+                            : "hover:scale-105"
+                        }`}
+                        style={{ backgroundColor: swatch.hex }}
+                      />
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Bật tẩy nét vẽ"
+                  aria-pressed={drawEraser}
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.playToggle(!drawEraser);
+                    setDrawEraser((prev) => !prev);
+                  }}
+                  className={`font-sketch inline-flex h-8 items-center gap-1 rounded-[11px] border-2 border-[var(--ink)] px-2.5 text-[0.76rem] font-bold text-[var(--ink)] cursor-pointer shrink-0 ${
+                    drawEraser
+                      ? "bg-[var(--butter-pastel)] shadow-[1px_1px_0_var(--ink)] translate-y-[1px]"
+                      : "bg-[var(--paper-warm)] shadow-[2px_2px_0_var(--ink)]"
+                  }`}
+                >
+                  <EraserIcon className="w-3.5 h-3.5" />
+                  <span>Tẩy</span>
+                </button>
+              </div>
+
+              {/* Row 2: Brush sizes + Undo + Clear + Done */}
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { size: 3.5, dot: 7, label: "Nét mảnh" },
+                    { size: 6.5, dot: 12, label: "Nét vừa" },
+                    { size: 12.5, dot: 18, label: "Nét đậm" },
+                  ].map((b) => {
+                    const active = drawSize === b.size;
+                    return (
+                      <button
+                        key={b.size}
+                        type="button"
+                        aria-label={b.label}
+                        aria-pressed={active}
+                        onClick={() => {
+                          soundEngine.unlock();
+                          soundEngine.playToggle(true);
+                          setDrawSize(b.size);
+                        }}
+                        className={`flex h-8 w-8 items-center justify-center rounded-[10px] border-2 border-[var(--ink)] cursor-pointer ${
+                          active
+                            ? "bg-[var(--paper-tint)] shadow-[1px_1px_0_var(--ink)]"
+                            : "bg-[var(--paper-warm)] shadow-[2px_2px_0_var(--ink)]"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="rounded-full"
+                          style={{
+                            width: b.dot,
+                            height: b.dot,
+                            backgroundColor: drawEraser ? "#8D7365" : drawColor,
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={strokeCounts.mine === 0}
+                    aria-label="Hoàn tác nét vẽ cuối của bạn"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      soundEngine.playButtonClick(false);
+                      drawControllerRef.current?.undoOwn();
+                    }}
+                    className="font-sketch inline-flex h-8 items-center gap-1 rounded-[10px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] px-2 text-[0.74rem] font-bold text-[var(--ink)] shadow-[2px_2px_0_var(--ink)] cursor-pointer disabled:opacity-40"
+                  >
+                    <UndoIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Hoàn tác</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={strokeCounts.total === 0}
+                    aria-label="Xóa toàn bộ bảng vẽ"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      soundEngine.playPaperFlip(false);
+                      drawControllerRef.current?.clearAll();
+                    }}
+                    className="font-sketch inline-flex h-8 items-center gap-1 rounded-[10px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] px-2 text-[0.74rem] font-bold text-[var(--ink)] shadow-[2px_2px_0_var(--ink)] cursor-pointer disabled:opacity-40"
+                  >
+                    <TrashMiniIcon className="w-3.5 h-3.5" />
+                    <span>Xóa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      soundEngine.playPaperFlip(false);
+                      setDrawMode(false);
+                    }}
+                    className="font-sketch inline-flex h-8 items-center rounded-[10px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)] px-3 text-[0.76rem] font-extrabold text-[var(--ink)] shadow-[2px_2px_0_var(--ink)] cursor-pointer"
+                  >
+                    Xong
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {!keyboardOpen && (
+                <KindSelector selected={selectedKind} onSelect={setSelectedKind} />
+              )}
+              <div className="relative flex w-full items-center">
+                <input
+                  type="text"
+                  maxLength={280}
+                  value={draft}
+                  disabled={showOnboarding}
+                  onChange={(e) => handleDraftChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (draft.trim() && !sendingMessage) handleSendMessage();
+                    }
+                  }}
+                  placeholder={`Nhắn gì đó cho ${friendName}…`}
+                  aria-label="Ô nhập tin nhắn gửi qua bé mèo"
+                  className="w-full rounded-[15px_17px_14px_16px] border-[2.4px] border-[var(--ink)] bg-[#FFFCF5] py-2.5 pl-3.5 pr-9 text-[16px] sm:text-[0.9rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/75 shadow-[2px_3px_0_var(--ink)] focus-visible:outline-offset-2 disabled:opacity-60"
+                />
+                {draft.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Xóa chữ đang nhập"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      soundEngine.playButtonClick(false);
+                      setDraft("");
+                      emitTyping(false);
+                    }}
+                    className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent font-sketch text-lg font-bold leading-none text-[var(--ink-soft)] cursor-pointer hover:text-[var(--ink)]"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </>
           )}
-          <div className="relative flex w-full items-center">
-            <input
-              type="text"
-              maxLength={280}
-              value={draft}
-              disabled={showOnboarding}
-              onChange={(e) => handleDraftChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  if (draft.trim() && !sendingMessage) handleSendMessage();
-                }
-              }}
-              placeholder={`Nhắn gì đó cho ${friendName}…`}
-              aria-label="Ô nhập tin nhắn gửi qua bé mèo"
-              className="w-full rounded-[15px_17px_14px_16px] border-[2.4px] border-[var(--ink)] bg-[#FFFCF5] py-2.5 pl-3.5 pr-9 text-[16px] sm:text-[0.9rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/75 shadow-[2px_3px_0_var(--ink)] focus-visible:outline-offset-2 disabled:opacity-60"
-            />
-            {draft.length > 0 && (
-              <button
-                type="button"
-                aria-label="Xóa chữ đang nhập"
-                onClick={() => {
-                  soundEngine.unlock();
-                  soundEngine.playButtonClick(false);
-                  setDraft("");
-                  emitTyping(false);
-                }}
-                className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent font-sketch text-lg font-bold leading-none text-[var(--ink-soft)] cursor-pointer hover:text-[var(--ink)]"
-              >
-                ×
-              </button>
-            )}
-          </div>
         </footer>
 
         {toast && (
@@ -1589,6 +1823,22 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       </main>
 
       {!loading && (
+        <DrawingCanvas
+          roomCode={roomCode}
+          drawMode={drawMode}
+          mySlot={mySlot}
+          myName={myName}
+          color={drawColor}
+          brushSize={drawSize}
+          eraser={drawEraser}
+          controllerRef={drawControllerRef}
+          onBroadcast={handleLocalDrawBroadcast}
+          onStrokeCountsChange={setStrokeCounts}
+          onPartnerDrawing={handlePartnerDrawing}
+        />
+      )}
+
+      {!loading && (
         <CanvasBongoCat
           fullScreen
           perchRef={perchRef}
@@ -1596,7 +1846,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           chargeProgress={chargeProgress}
           isCharging={isCharging}
           bubble={bubble}
-          keyboardEnabled={!showOnboarding && !showSettings && !showHistory}
+          keyboardEnabled={!showOnboarding && !showSettings && !showHistory && !drawMode}
           isPartnerTyping={partnerTyping}
           onBubbleClick={handleBubbleClick}
           onDragSync={handleLocalCatDrag}
