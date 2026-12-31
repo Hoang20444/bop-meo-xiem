@@ -17,7 +17,7 @@ const beVietnam = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Bộp! — Cốc Cốc Bạn Thân",
+  title: "Bộp! — Cốc Cốc",
   description:
     "Góc sổ phác thảo nhỏ để hai đứa bạn thân cốc cốc gửi tín hiệu vui tai cùng bé mèo vẽ tay 360°.",
   manifest: "/manifest.webmanifest",

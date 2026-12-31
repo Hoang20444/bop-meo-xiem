@@ -1,5 +1,5 @@
 {
-  "name": "Bộp! — Cốc Cốc Bạn Thân",
+  "name": "Bộp! — Cốc Cốc",
   "short_name": "Bộp!",
   "description": "Góc nhỏ tối giản để hai đứa bạn thân cốc cốc gửi tín hiệu vui tai cùng bé mèo vẽ tay 360°.",
   "start_url": "/",
@@ -9,7 +9,11 @@
   "background_color": "#FFF9EF",
   "theme_color": "#FFF9EF",
   "lang": "vi",
-  "categories": ["social", "lifestyle", "entertainment"],
+  "categories": [
+    "social",
+    "lifestyle",
+    "entertainment"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

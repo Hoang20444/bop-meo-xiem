@@ -1,4 +1,4 @@
-/* Service Worker for Bộp! — Cốc Cốc Bạn Thân
+/* Service Worker for Bộp! — Cốc Cốc
  * Supports standard Web Push AND Declarative Web Push JSON shape (Safari 18.4+).
  */
 
@@ -49,7 +49,7 @@ self.addEventListener("push", (event) => {
 
   const tasks = [self.registration.showNotification(title, options)];
   if (self.navigator && typeof self.navigator.setAppBadge === "function") {
-    tasks.push(self.navigator.setAppBadge(1).catch(() => {}));
+    tasks.push(self.navigator.setAppBadge(1).catch(() => { }));
   }
 
   event.waitUntil(Promise.all(tasks));
@@ -63,7 +63,7 @@ self.addEventListener("notificationclick", (event) => {
 
   const tasks = [];
   if (self.navigator && typeof self.navigator.clearAppBadge === "function") {
-    tasks.push(self.navigator.clearAppBadge().catch(() => {}));
+    tasks.push(self.navigator.clearAppBadge().catch(() => { }));
   }
 
   tasks.push(
