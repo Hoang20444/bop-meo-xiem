@@ -80,7 +80,7 @@ src/
   components/
     CanvasBongoCat.tsx # Engine mèo 360° roaming, kéo thả Shimeji & biểu cảm
     BoopButton.tsx     # Nút gõ cảm ứng đa nhịp & nạp lực
-    KindSelector.tsx   # 4 tem âm thanh (Cốc cốc, Méo gọi, Vỗ vai, Chuông)
+    KindSelector.tsx   # 4 tem âm thanh (Cốc cốc, Méo gọi, Vỗ trán, Chuông)
     RoomExperience.tsx # Đồng bộ Realtime, bong bóng chat & Web Push
     SettingsDialog.tsx # Chia sẻ link, đổi biệt danh, chuông báo & SFX
   lib/

@@ -86,11 +86,11 @@ export const KNOCK_KINDS: KnockKindMeta[] = [
   },
   {
     id: "pat",
-    label: "Vỗ vai",
-    shortLabel: "Vỗ vai",
+    label: "Vỗ trán",
+    shortLabel: "Vỗ trán",
     onomatopoeia: "BỘP!",
     bigOnomatopoeia: "BỘP BỘP!!",
-    verb: "vỗ vai",
+    verb: "vỗ trán",
     accentHex: "#F7B0B4",
   },
   {
@@ -197,7 +197,7 @@ export function buildNotificationCopy(
       }
       return {
         title: "Cốc cốc!",
-        body: `${senderName} vừa gõ cửa bạn${combo} nè.`,
+        body: `${senderName} vừa gõ bạn${combo} nè.`,
       };
 
     case "meow":
@@ -209,19 +209,19 @@ export function buildNotificationCopy(
       }
       return {
         title: "Méo~",
-        body: `${senderName} thả một tiếng méo sang máy bạn${combo}.`,
+        body: `${senderName} thả một tiếng méow sang máy bạn${combo}.`,
       };
 
     case "pat":
       if (isBig) {
         return {
           title: "BỘP BỘP!",
-          body: `${senderName} vừa vỗ vai bạn một cái rõ to${combo}!`,
+          body: `${senderName} vừa vỗ trán bạn một cái rõ to${combo}!`,
         };
       }
       return {
         title: "Này này~",
-        body: `${senderName} vừa vỗ nhẹ vào vai bạn${combo}.`,
+        body: `${senderName} vừa vỗ nhẹ vào trán bạn${combo}.`,
       };
 
     case "bell":
