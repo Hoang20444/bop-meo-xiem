@@ -1,4 +1,4 @@
--- Schema for "Bộp! — Cốc Cốc Mèo Xiêm"
+-- Schema for "Bộp! - Cốc Cốc Mèo Xiêm"
 -- Copy & paste once into Supabase SQL Editor (Dashboard -> SQL Editor -> New query).
 -- Security model:
 --   - RLS is ENABLED on every table with NO permissive anon/authenticated policies.

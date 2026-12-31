@@ -1,4 +1,4 @@
-/* Service Worker for Bộp! — Cốc Cốc
+/* Service Worker for Bộp! - Cốc Cốc
  * Supports standard Web Push AND Declarative Web Push JSON shape (Safari 18.4+).
  */
 
