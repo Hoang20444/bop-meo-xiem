@@ -8,6 +8,7 @@ import { useBoilFilter } from "./SketchFilters";
 interface BoopButtonProps {
   kind: KnockKind;
   disabled?: boolean;
+  compact?: boolean;
   hasDraftText?: boolean;
   sendingMessage?: boolean;
   onSendMessage?: () => void;
@@ -31,6 +32,7 @@ const MAX_BEATS = 6;
 export function BoopButton({
   kind,
   disabled = false,
+  compact = false,
   hasDraftText = false,
   sendingMessage = false,
   onSendMessage,
@@ -280,6 +282,7 @@ export function BoopButton({
             : `${meta.label} — chạm để gõ, bấm liên tiếp để gửi nhịp, hoặc nhấn giữ để nạp lực mạnh`
         }
         onPointerDown={(e) => {
+          if (hasDraftText) e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
           handlePressStart();
         }}
@@ -297,7 +300,7 @@ export function BoopButton({
             handlePressEnd();
           }
         }}
-        className="group relative w-full min-h-[96px] cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-offset-4 no-select disabled:opacity-60"
+        className={`group relative w-full ${compact ? "min-h-[62px]" : "min-h-[96px]"} cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-offset-4 no-select disabled:opacity-60`}
         style={{
           touchAction: "none",
           transform: pressed
@@ -358,9 +361,9 @@ export function BoopButton({
         </svg>
 
         {/* Button label */}
-        <span className="font-sketch relative z-10 flex flex-col items-center justify-center px-8 pt-4 pb-3.5 text-[var(--paper)]">
+        <span className={`font-sketch relative z-10 flex flex-col items-center justify-center ${compact ? "px-6 pt-2 pb-2" : "px-8 pt-4 pb-3.5"} text-[var(--paper)]`}>
           <span
-            className="text-[1.52rem] sm:text-[1.64rem] font-extrabold leading-[1.15] tracking-wide text-[var(--ink)]"
+            className={`${compact ? "text-[1.22rem] sm:text-[1.35rem]" : "text-[1.52rem] sm:text-[1.64rem]"} font-extrabold leading-[1.15] tracking-wide text-[var(--ink)]`}
           >
             {hasDraftText
               ? sendingMessage
@@ -373,7 +376,7 @@ export function BoopButton({
                 : `${meta.label.toUpperCase()}!`}
           </span>
           <span
-            className="mt-0.5 font-sans text-[0.7rem] sm:text-[0.73rem] font-semibold text-[var(--ink)] opacity-80 whitespace-nowrap"
+            className={`mt-0.5 font-sans ${compact ? "text-[0.65rem]" : "text-[0.7rem] sm:text-[0.73rem]"} font-semibold text-[var(--ink)] opacity-80 whitespace-nowrap`}
           >
             {hasDraftText
               ? `Bấm hoặc Enter · kèm ${meta.shortLabel}`

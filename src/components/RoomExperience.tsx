@@ -19,6 +19,7 @@ import {
 } from "@/lib/types";
 import { soundEngine } from "@/lib/soundEngine";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
+import { useVisualViewport } from "@/lib/useVisualViewport";
 import { SketchFilters } from "./SketchFilters";
 import {
   CanvasBongoCat,
@@ -115,6 +116,7 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
 }
 
 export function RoomExperience({ roomCode }: RoomExperienceProps) {
+  const { keyboardOpen } = useVisualViewport();
   const identityKey = `bop-identity-${roomCode}`;
   const sessionIdentityKey = `bop-session-identity-${roomCode}`;
   const localLogKey = `bop-local-log-${roomCode}`;
@@ -1347,7 +1349,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     <>
       <SketchFilters />
 
-      <main className="notebook-shell">
+      <main className={`notebook-shell${keyboardOpen ? " keyboard-open" : ""}`}>
         <header data-cat-obstacle className="relative z-10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Link
@@ -1429,7 +1431,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           </div>
         </header>
 
-        {showIosBanner && isIosSafariNeedsInstall && !showOnboarding && (
+        {!keyboardOpen && showIosBanner && isIosSafariNeedsInstall && !showOnboarding && (
           <div data-cat-obstacle className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)]/65 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0">
             <span>
               Muốn iPhone báo chuông? Bấm <strong>Chia sẻ (↗)</strong> →{" "}
@@ -1464,7 +1466,8 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           </div>
         )}
 
-        {!loading &&
+        {!keyboardOpen &&
+          !loading &&
           !showOnboarding &&
           pushSupported &&
           Boolean(vapidPublicKey) &&
@@ -1511,12 +1514,17 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               <div
                 ref={perchRef}
                 aria-hidden="true"
-                className="w-full max-w-[320px] h-[184px] shrink-0 pointer-events-none"
+                className={
+                  keyboardOpen
+                    ? "w-full max-w-[320px] h-[104px] shrink-0 pointer-events-none"
+                    : "w-full max-w-[320px] h-[184px] shrink-0 pointer-events-none"
+                }
               />
 
               <div data-cat-obstacle className="relative z-10 flex w-full max-w-[296px] flex-col items-center gap-1">
                 <BoopButton
                   kind={selectedKind}
+                  compact={keyboardOpen}
                   disabled={showOnboarding}
                   hasDraftText={Boolean(draft.trim())}
                   sendingMessage={sendingMessage}
@@ -1531,7 +1539,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         </section>
 
         <footer data-cat-obstacle className="relative z-10 flex flex-col gap-2 shrink-0 w-full">
-          <KindSelector selected={selectedKind} onSelect={setSelectedKind} />
+          {!keyboardOpen && (
+            <KindSelector selected={selectedKind} onSelect={setSelectedKind} />
+          )}
           <div className="relative flex w-full items-center">
             <input
               type="text"
@@ -1571,7 +1581,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           <div
             role="status"
             aria-live="polite"
-            className="font-sketch fixed bottom-20 left-1/2 -translate-x-1/2 z-50 rounded-[14px] border-2 border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-[0.82rem] font-bold text-[var(--ink)] shadow-[3px_3px_0_var(--ink)] whitespace-nowrap"
+            className="font-sketch absolute bottom-20 left-1/2 -translate-x-1/2 z-50 rounded-[14px] border-2 border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-[0.82rem] font-bold text-[var(--ink)] shadow-[3px_3px_0_var(--ink)] whitespace-nowrap"
           >
             {toast}
           </div>

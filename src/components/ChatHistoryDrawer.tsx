@@ -109,7 +109,11 @@ export function ChatHistoryDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end"
+      className="fixed left-0 right-0 z-50 flex items-end sm:items-stretch sm:justify-end"
+      style={{
+        top: "var(--vv-offset-top, 0px)",
+        height: "var(--vv-height, 100dvh)",
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="chat-history-title"
@@ -119,12 +123,12 @@ export function ChatHistoryDrawer({
         type="button"
         aria-label="Đóng sổ trò chuyện"
         onClick={onClose}
-        className="fixed inset-0 cursor-pointer border-0 bg-[#261F1B]/35 backdrop-blur-[1px]"
+        className="absolute inset-0 cursor-pointer border-0 bg-[#261F1B]/35 backdrop-blur-[1px]"
       />
 
       {/* Responsive sketchbook sheet: bottom sheet on mobile, right side drawer on desktop */}
       <aside
-        className="relative z-10 flex h-[82dvh] w-full flex-col rounded-t-[24px] border-t-[3px] border-x-[3px] border-[var(--ink)] bg-[var(--paper)] shadow-[0_-6px_0_rgba(90,67,55,0.22)] sm:h-full sm:w-[390px] sm:max-w-[92vw] sm:rounded-t-none sm:rounded-l-[24px] sm:border-r-0 sm:border-t-0 sm:border-l-[3px] sm:shadow-[-6px_0_0_rgba(90,67,55,0.22)]"
+        className="relative z-10 flex h-[86%] w-full flex-col rounded-t-[24px] border-t-[3px] border-x-[3px] border-[var(--ink)] bg-[var(--paper)] shadow-[0_-6px_0_rgba(90,67,55,0.22)] sm:h-full sm:w-[390px] sm:max-w-[92vw] sm:rounded-t-none sm:rounded-l-[24px] sm:border-r-0 sm:border-t-0 sm:border-l-[3px] sm:shadow-[-6px_0_0_rgba(90,67,55,0.22)]"
         style={{
           paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0px))",
         }}

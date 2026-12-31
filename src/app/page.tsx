@@ -11,6 +11,7 @@ import {
 } from "@/components/CanvasBongoCat";
 import { isValidRoomCode } from "@/lib/types";
 import { soundEngine } from "@/lib/soundEngine";
+import { useVisualViewport } from "@/lib/useVisualViewport";
 
 const LAST_ROOM_STORAGE_KEY = "bop-last-room";
 
@@ -23,6 +24,7 @@ function extractRoomCode(raw: string): string {
 }
 
 export default function HomePage() {
+  useVisualViewport();
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [lastRoom, setLastRoom] = useState<string | null>(null);

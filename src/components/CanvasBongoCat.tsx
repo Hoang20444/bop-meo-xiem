@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import { soundEngine } from "@/lib/soundEngine";
 import type { CatDragEvent, CatDragPhase } from "@/lib/types";
@@ -114,19 +114,19 @@ export interface CatSpeechBubble {
 export interface CatActionSignal {
   token: number;
   kind:
-    | "tap_left"
-    | "tap_right"
-    | "tap_both"
-    | "come_home_type_left"
-    | "come_home_type_right"
-    | "send_message"
-    | "incoming"
-    | "heart"
-    | "happy"
-    | "surprised"
-    | "angry"
-    | "shy"
-    | "sleep";
+  | "tap_left"
+  | "tap_right"
+  | "tap_both"
+  | "come_home_type_left"
+  | "come_home_type_right"
+  | "send_message"
+  | "incoming"
+  | "heart"
+  | "happy"
+  | "surprised"
+  | "angry"
+  | "shy"
+  | "sleep";
   intensity?: number;
 }
 
@@ -232,6 +232,17 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function computeCatSize(
+  W: number,
+  H: number,
+  fullScreen: boolean,
+  compact: boolean,
+): number {
+  if (fullScreen) return Math.max(92, Math.min(156, Math.min(W * 0.31, H * 0.22)));
+  if (compact) return Math.min(156, H - 14);
+  return Math.min(176, H - 22);
 }
 
 function toNormalizedDrag(
@@ -424,6 +435,7 @@ export function CanvasBongoCat({
   const walkLRef = useRef<(HTMLImageElement | undefined)[]>(new Array(12));
   const obstaclesRef = useRef<ObstacleRect[]>([]);
   const lastObstacleScanRef = useRef(0);
+  const lastStageHRef = useRef(0);
 
   const isChargingRef = useRef(isCharging);
   const chargeRef = useRef(chargeProgress);
@@ -570,11 +582,41 @@ export function CanvasBongoCat({
     reducedMotion: false,
   });
 
+  const getStageMetrics = useCallback(() => {
+    if (fullScreen && typeof window !== "undefined") {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (rect && rect.width > 10 && rect.height > 10) {
+        return {
+          left: rect.left,
+          top: rect.top,
+          W: Math.round(rect.width),
+          H: Math.round(rect.height),
+        };
+      }
+      const vv = window.visualViewport;
+      return {
+        left: 0,
+        top: vv ? vv.offsetTop : 0,
+        W: Math.round(vv ? vv.width : window.innerWidth),
+        H: Math.round(vv ? vv.height : window.innerHeight),
+      };
+    }
+    const rect = containerRef.current?.getBoundingClientRect();
+    return {
+      left: rect?.left || 0,
+      top: rect?.top || 0,
+      W: Math.max(220, Math.round(rect?.width || 320)),
+      H: Math.max(170, Math.round(rect?.height || 208)),
+    };
+  }, [fullScreen]);
+
   // Measure live DOM obstacles & home perch (throttled ~600ms + resize)
   const measureEnvironment = (force = false) => {
     const now = performance.now();
     if (!force && now - lastObstacleScanRef.current < 580) return;
     lastObstacleScanRef.current = now;
+
+    const { left: stageL, top: stageT, W, H } = getStageMetrics();
 
     if (fullScreen && typeof window !== "undefined") {
       const els = document.querySelectorAll("[data-cat-obstacle]");
@@ -582,7 +624,12 @@ export function CanvasBongoCat({
       els.forEach((el) => {
         const r = el.getBoundingClientRect();
         if (r.width > 4 && r.height > 4) {
-          rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+          rects.push({
+            left: r.left - stageL,
+            top: r.top - stageT,
+            right: r.right - stageL,
+            bottom: r.bottom - stageT,
+          });
         }
       });
       obstaclesRef.current = rects;
@@ -590,17 +637,14 @@ export function CanvasBongoCat({
       const perchEl = perchRef?.current;
       if (perchEl) {
         const pr = perchEl.getBoundingClientRect();
-        simRef.current.homeX = pr.left + pr.width / 2;
-        simRef.current.homeY = pr.bottom - 10;
+        simRef.current.homeX = pr.left - stageL + pr.width / 2;
+        simRef.current.homeY = pr.bottom - stageT - 8;
       } else {
-        simRef.current.homeX = window.innerWidth / 2;
-        simRef.current.homeY = window.innerHeight * 0.44;
+        simRef.current.homeX = W / 2;
+        simRef.current.homeY = H * 0.44;
       }
     } else {
       obstaclesRef.current = [];
-      const rect = containerRef.current?.getBoundingClientRect();
-      const W = Math.max(220, Math.round(rect?.width || 320));
-      const H = Math.max(170, Math.round(rect?.height || 208));
       simRef.current.homeX = W / 2;
       simRef.current.homeY = H - 14;
     }
@@ -608,6 +652,7 @@ export function CanvasBongoCat({
 
   const positionFullScreenBubble = (
     W: number,
+    H: number,
     catSize: number,
     drawX: number,
     drawY: number,
@@ -626,10 +671,8 @@ export function CanvasBongoCat({
       Math.min(W / 2, halfW + edgePad),
       Math.max(W / 2, W - halfW - edgePad),
     );
-    const by = Math.max(
-      bh + 12,
-      (isPeeking ? s.peekY : drawY - s.dragLift + s.hopY) - catSize * 0.94,
-    );
+    const rawBy = (isPeeking ? s.peekY : drawY - s.dragLift + s.hopY) - catSize * 0.94;
+    const by = clamp(rawBy, bh + 10, Math.max(bh + 10, H - 12));
     el.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
 
     if (bubbleTailRef.current) {
@@ -642,15 +685,14 @@ export function CanvasBongoCat({
   useLayoutEffect(() => {
     if (!fullScreen || !bubble) return;
     const s = simRef.current;
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    const catSize = Math.max(114, Math.min(156, Math.min(W, H) * 0.29));
+    const { W, H } = getStageMetrics();
+    const catSize = computeCatSize(W, H, fullScreen, compact);
     const isPeeking =
       s.mode === "peek_pause" ||
       s.mode === "peek_in" ||
       s.mode === "peek_hold" ||
       s.mode === "peek_out";
-    positionFullScreenBubble(W, catSize, s.posX, s.posY, isPeeking);
+    positionFullScreenBubble(W, H, catSize, s.posX, s.posY, isPeeking);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bubble?.id, fullScreen]);
 
@@ -696,9 +738,8 @@ export function CanvasBongoCat({
       measureEnvironment(true);
       const s = simRef.current;
       if (fullScreen && s.initializedPos) {
-        const W = window.innerWidth;
-        const H = window.innerHeight;
-        const catSize = Math.max(106, Math.min(150, Math.min(W, H) * 0.28));
+        const { W, H } = getStageMetrics();
+        const catSize = computeCatSize(W, H, fullScreen, compact);
         const safe = findNearestSafeSpot(
           s.posX,
           s.posY,
@@ -715,10 +756,15 @@ export function CanvasBongoCat({
         s.targetY = safe.y;
       }
     };
+    const vv = window.visualViewport;
     window.addEventListener("resize", onResize);
+    vv?.addEventListener("resize", onResize);
+    vv?.addEventListener("scroll", onResize);
     return () => {
       active = false;
       window.removeEventListener("resize", onResize);
+      vv?.removeEventListener("resize", onResize);
+      vv?.removeEventListener("scroll", onResize);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullScreen]);
@@ -974,11 +1020,8 @@ export function CanvasBongoCat({
       s.escapingObstacle = false;
       s.yawTargetDeg = 0;
       if (s.reducedMotion) {
-        const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
-        const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
-        const catSize = fullScreen
-          ? Math.max(114, Math.min(156, Math.min(W, H) * 0.29))
-          : 168;
+        const { W, H } = getStageMetrics();
+        const catSize = computeCatSize(W, H, fullScreen, compact);
         s.posX = targetX;
         s.posY = targetY;
         s.hopY = 0;
@@ -1025,8 +1068,7 @@ export function CanvasBongoCat({
       s.remoteDragSenderName = ev.senderName;
       s.remoteDragLastTs = ev.ts;
 
-      const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
-      const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+      const { W, H } = getStageMetrics();
       const mapped = fromNormalizedDrag(ev.nx, ev.ny, ev.nvx, W, H);
 
       if (document.visibilityState === "hidden") {
@@ -1072,6 +1114,7 @@ export function CanvasBongoCat({
     return () => {
       remoteDragHandlerRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact, fullScreen, remoteDragHandlerRef]);
 
   const startHeartSequence = (now: number) => {
@@ -1272,8 +1315,9 @@ export function CanvasBongoCat({
       if (e.pointerType === "touch") return;
       const s = simRef.current;
       if (fullScreen) {
-        s.pointerX = e.clientX;
-        s.pointerY = e.clientY;
+        const { left: stageL, top: stageT } = getStageMetrics();
+        s.pointerX = e.clientX - stageL;
+        s.pointerY = e.clientY - stageT;
       } else {
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect) return;
@@ -1284,7 +1328,7 @@ export function CanvasBongoCat({
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
-  }, [compact, fullScreen]);
+  }, [compact, fullScreen, getStageMetrics]);
 
   // Main 60fps Canvas Render & Full-Screen Obstacle-Avoiding Loop
   useEffect(() => {
@@ -1384,27 +1428,58 @@ export function CanvasBongoCat({
         last = now;
 
         measureEnvironment(false);
-        const W = fullScreen
-          ? window.innerWidth
-          : Math.max(220, Math.round(containerRef.current?.getBoundingClientRect().width || 320));
-        const H = fullScreen
-          ? window.innerHeight
-          : Math.max(170, Math.round(containerRef.current?.getBoundingClientRect().height || 208));
+        const { W, H } = getStageMetrics();
         const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const s = simRef.current;
+        const isHeld = s.dragging || s.remoteDragging;
 
-        if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-          canvas.width = Math.round(W * dpr);
-          canvas.height = Math.round(H * dpr);
+        const targetBufW = Math.round(W * dpr);
+        const targetBufH = Math.round(H * dpr);
+        if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+          canvas.width = targetBufW;
+          canvas.height = targetBufH;
+          measureEnvironment(true);
+          if (
+            fullScreen &&
+            s.initializedPos &&
+            !isHeld &&
+            lastStageHRef.current > 0 &&
+            Math.abs(H - lastStageHRef.current) > 24
+          ) {
+            if (H < lastStageHRef.current) {
+              // Keyboard opened / viewport shrank — gently perch above button
+              s.posX = s.homeX;
+              s.posY = s.homeY;
+              s.targetX = s.homeX;
+              s.targetY = s.homeY;
+              s.mode = "idle";
+              s.peekSlide = 0;
+              s.escapingObstacle = false;
+              s.yawTargetDeg = 0;
+            } else {
+              const resizedCatSize = computeCatSize(W, H, fullScreen, compact);
+              const safe = findNearestSafeSpot(
+                s.posX,
+                s.posY,
+                resizedCatSize,
+                W,
+                H,
+                obstaclesRef.current,
+                s.homeX,
+                s.homeY,
+              );
+              s.posX = safe.x;
+              s.posY = safe.y;
+              s.targetX = safe.x;
+              s.targetY = safe.y;
+            }
+          }
+          lastStageHRef.current = H;
         }
 
-        const s = simRef.current;
         const charging = isChargingRef.current;
         const charge = chargeRef.current;
-        const catSize = fullScreen
-          ? Math.max(114, Math.min(156, Math.min(W, H) * 0.29))
-          : compact
-            ? Math.min(156, H - 14)
-            : Math.min(176, H - 22);
+        const catSize = computeCatSize(W, H, fullScreen, compact);
         const unit = catSize / RIG_SIZE;
         const obstacles = obstaclesRef.current;
 
@@ -1414,9 +1489,8 @@ export function CanvasBongoCat({
           s.posY = s.homeY;
           s.targetX = s.homeX;
           s.targetY = s.homeY;
+          lastStageHRef.current = H;
         }
-
-        const isHeld = s.dragging || s.remoteDragging;
 
         // -------------------------------------------------------------
         // 1. AUTONOMOUS FULL-SCREEN 360° BEHAVIOR STATE MACHINE
@@ -1459,13 +1533,13 @@ export function CanvasBongoCat({
                 const wp = fullScreen
                   ? pickSafeWaypoint(s.posX, s.posY, catSize, W, H, obstacles, s.homeX, s.homeY)
                   : {
-                      x:
-                        s.homeX +
-                        (Math.random() > 0.5 ? 1 : -1) *
-                          Math.max(46, (W - catSize) * 0.45) *
-                          (0.4 + Math.random() * 0.55),
-                      y: s.homeY,
-                    };
+                    x:
+                      s.homeX +
+                      (Math.random() > 0.5 ? 1 : -1) *
+                      Math.max(46, (W - catSize) * 0.45) *
+                      (0.4 + Math.random() * 0.55),
+                    y: s.homeY,
+                  };
                 s.targetX = wp.x;
                 s.targetY = wp.y;
                 s.mode = "walk_to";
@@ -2121,7 +2195,7 @@ export function CanvasBongoCat({
         const breath = s.reducedMotion
           ? 0
           : Math.sin(now * (s.sleepSettle > 0.4 ? 0.0021 : 0.0036)) *
-            (0.018 + s.sleepSettle * 0.012);
+          (0.018 + s.sleepSettle * 0.012);
 
         let cursorTilt = 0;
         if (!compact && s.hasPointer && s.mode === "idle" && s.sleepSettle < 0.2) {
@@ -2344,7 +2418,7 @@ export function CanvasBongoCat({
         }
 
         if (fullScreen && bubbleWrapRef.current) {
-          positionFullScreenBubble(W, catSize, drawX, drawY, isPeeking);
+          positionFullScreenBubble(W, H, catSize, drawX, drawY, isPeeking);
         }
 
         // -------------------------------------------------------------
@@ -2400,12 +2474,12 @@ export function CanvasBongoCat({
         const shadowAlpha = isPeeking
           ? 0
           : Math.max(
-              0,
-              Math.min(
-                1,
-                Math.min(s.posX + 20, W - s.posX + 20) / 40,
-              ),
-            );
+            0,
+            Math.min(
+              1,
+              Math.min(s.posX + 20, W - s.posX + 20) / 40,
+            ),
+          );
         if (shadowAlpha > 0.01) {
           const heightOffGround = Math.max(0, s.dragLift - s.hopY);
           const shadowScale = isHeld
@@ -2640,12 +2714,9 @@ export function CanvasBongoCat({
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     const s = simRef.current;
     const now = performance.now();
-    const clickX = fullScreen
-      ? e.clientX
-      : e.clientX - (canvasRef.current?.getBoundingClientRect().left || 0);
-    const clickY = fullScreen
-      ? e.clientY
-      : e.clientY - (canvasRef.current?.getBoundingClientRect().top || 0);
+    const { left: stageL, top: stageT } = getStageMetrics();
+    const clickX = e.clientX - stageL;
+    const clickY = e.clientY - stageT;
 
     s.dragging = false;
     s.dragStartX = e.clientX;
@@ -2690,8 +2761,7 @@ export function CanvasBongoCat({
           s.dragLastX = ev.clientX;
           s.dragLastTime = moveNow;
         }
-        const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
-        const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+        const { W, H } = getStageMetrics();
         s.posX = clamp(s.dragBaseX + dx, 40, Math.max(40, W - 40));
         s.posY = clamp(s.dragBaseY + dy, 96, Math.max(96, H - 12));
         emitLocalDrag(justStarted ? "start" : "move", W, H, s.posX, s.posY, s.dragVx);
@@ -2704,8 +2774,7 @@ export function CanvasBongoCat({
       window.removeEventListener("pointercancel", onUp);
       const upNow = performance.now();
       if (s.dragging) {
-        const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
-        const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+        const { W, H } = getStageMetrics();
         const dropGlideVx = clamp(s.dragVx * 0.16, -180, 180);
         const predictedLandX = clamp(s.posX + dropGlideVx * 0.22, 40, Math.max(40, W - 40));
         const willBeDizzy = s.dragPeakSpeed >= 360 || Math.abs(dropGlideVx) >= 60;
@@ -2723,9 +2792,7 @@ export function CanvasBongoCat({
         s.targetY = s.posY;
         s.escapingObstacle = false;
         if (s.reducedMotion) {
-          const catSize = fullScreen
-            ? Math.max(114, Math.min(156, Math.min(W, H) * 0.29))
-            : 168;
+          const catSize = computeCatSize(W, H, fullScreen, compact);
           s.hopY = 0;
           s.hopVy = 0;
           s.dropLandingPending = false;
@@ -2788,12 +2855,18 @@ export function CanvasBongoCat({
 
   if (fullScreen) {
     return (
-      <>
-        {/* Full-viewport transparent pass-through canvas (NEVER blocks UI clicks!) */}
+      <div
+        className="fixed left-0 right-0 z-20 overflow-hidden pointer-events-none"
+        style={{
+          top: "var(--vv-offset-top, 0px)",
+          height: "var(--vv-height, 100dvh)",
+        }}
+      >
+        {/* Viewport-locked transparent pass-through canvas (1:1 aspect ratio, NEVER blocks UI clicks!) */}
         <canvas
           ref={canvasRef}
           aria-hidden="true"
-          className="fixed inset-0 z-20 h-full w-full pointer-events-none"
+          className="absolute inset-0 h-full w-full pointer-events-none"
         />
 
         {/* Tight cat-sized interactive hitbox that follows the kitten everywhere */}
@@ -2803,7 +2876,7 @@ export function CanvasBongoCat({
           tabIndex={-1}
           onPointerDown={handlePointerDown}
           aria-label="Bé mèo vẽ tay tương tác 360 độ — chạm đầu để vuốt, chạm bụng để xoay 360°, chạm đuôi để chọc, hoặc kéo đi khắp màn hình"
-          className="fixed left-0 top-0 z-30 cursor-grab active:cursor-grabbing touch-none no-select"
+          className="absolute left-0 top-0 z-10 cursor-grab active:cursor-grabbing touch-none no-select"
           style={{ width: 96, height: 110, willChange: "transform" }}
         />
 
@@ -2817,15 +2890,15 @@ export function CanvasBongoCat({
             onKeyDown={
               onBubbleClick
                 ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onBubbleClick();
-                    }
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onBubbleClick();
                   }
+                }
                 : undefined
             }
             aria-label={onBubbleClick ? "Xem tiếp hoặc mở lịch sử trò chuyện" : undefined}
-            className={`fixed left-0 top-0 z-30 w-max max-w-[min(248px,calc(100vw-24px))] whitespace-normal ${
+            className={`absolute left-0 top-0 z-20 w-max max-w-[min(248px,calc(100vw-24px))] whitespace-normal ${
               onBubbleClick ? "pointer-events-auto cursor-pointer" : "pointer-events-none"
             }`}
             style={{ willChange: "transform" }}
@@ -2865,16 +2938,15 @@ export function CanvasBongoCat({
             </div>
           </div>
         )}
-      </>
+      </div>
     );
   }
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full flex items-end justify-center no-select ${
-        compact ? "h-[168px] max-w-[260px]" : "h-[208px] max-w-[440px]"
-      }`}
+      className={`relative w-full flex items-end justify-center no-select ${compact ? "h-[168px] max-w-[260px]" : "h-[208px] max-w-[440px]"
+        }`}
     >
       {bubble && (
         <div
