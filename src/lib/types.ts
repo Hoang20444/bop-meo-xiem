@@ -26,6 +26,21 @@ export interface RoomMember {
   updatedAt: string;
 }
 
+export interface SavedNotebook {
+  code: string;
+  friendName?: string;
+  myName?: string;
+  mySlot?: MemberSlot;
+  lastVisitedAt: string;
+}
+
+export function formatRoomCodeDisplay(code: string): string {
+  if (/^\d{6}$/.test(code)) {
+    return `${code.slice(0, 3)} ${code.slice(3)}`;
+  }
+  return code;
+}
+
 export interface KnockEvent {
   id: string;
   roomCode: string;

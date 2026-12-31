@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   buildCatInteractCopy,
   computeMessageBubbleDurationMs,
   detectMessageMood,
   DRAW_PALETTE,
+  formatRoomCodeDisplay,
   KNOCK_KIND_MAP,
   type CatDragEvent,
   type CatInteractAction,
@@ -19,6 +21,7 @@ import {
   type RoomMember,
   type RoomStatePayload,
 } from "@/lib/types";
+import { upsertNotebookShelf } from "@/lib/notebookShelf";
 import { soundEngine } from "@/lib/soundEngine";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
 import { useVisualViewport } from "@/lib/useVisualViewport";
@@ -128,12 +131,15 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
 }
 
 export function RoomExperience({ roomCode }: RoomExperienceProps) {
+  const router = useRouter();
   const { keyboardOpen } = useVisualViewport();
   const identityKey = `bop-identity-${roomCode}`;
   const sessionIdentityKey = `bop-session-identity-${roomCode}`;
   const localLogKey = `bop-local-log-${roomCode}`;
 
   const [loading, setLoading] = useState(true);
+  const [roomNotFound, setRoomNotFound] = useState(false);
+  const [creatingReplacement, setCreatingReplacement] = useState(false);
   const [mode, setMode] = useState<"supabase" | "local">("supabase");
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [recentKnocks, setRecentKnocks] = useState<KnockEvent[]>([]);
@@ -613,12 +619,6 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     setMuted(soundEngine.isMuted());
     setKeySfxEnabled(soundEngine.isKeySfxEnabled());
 
-    try {
-      window.localStorage.setItem("bop-last-room", roomCode);
-    } catch {
-      // ignore storage errors
-    }
-
     const ua = navigator.userAgent;
     const isIos = /iPad|iPhone|iPod/.test(ua);
     const isStandalone =
@@ -668,10 +668,15 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
             cache: "no-store",
           }).catch(() => null),
         ]);
+        if (roomRes.status === 404) {
+          if (!cancelled) setRoomNotFound(true);
+          return;
+        }
         if (!roomRes.ok) throw new Error("Failed");
         const data = (await roomRes.json()) as RoomStatePayload;
         if (cancelled) return;
 
+        upsertNotebookShelf({ code: roomCode });
         setMode(data.mode);
         setMembers(data.members);
         setVapidPublicKey(data.vapidPublicKey);
@@ -1410,6 +1415,80 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     invitedSlot ??
     (hasSlot1 && !hasSlot2 ? 2 : hasSlot2 && !hasSlot1 ? 1 : null);
   const suggestedSlot: MemberSlot = lockedSlot ?? 1;
+
+  // Keep local notebook shelf metadata synced with latest names
+  useEffect(() => {
+    if (loading || roomNotFound) return;
+    upsertNotebookShelf({
+      code: roomCode,
+      friendName: friendMember?.nickname,
+      myName: myName || undefined,
+      mySlot: mySlot ?? undefined,
+    });
+  }, [friendMember?.nickname, loading, myName, mySlot, roomCode, roomNotFound]);
+
+  const handleCreateReplacementRoom = async () => {
+    soundEngine.unlock();
+    soundEngine.playSuccessChime();
+    setCreatingReplacement(true);
+    try {
+      const res = await fetch("/api/rooms", { method: "POST" });
+      if (!res.ok) throw new Error("Create room failed");
+      const data = (await res.json()) as { code: string };
+      upsertNotebookShelf({ code: data.code });
+      router.push(`/r/${data.code}`);
+    } catch {
+      showToast("Chưa tạo được sổ mới, bạn thử bấm lại nhé!");
+      setCreatingReplacement(false);
+    }
+  };
+
+  if (roomNotFound) {
+    return (
+      <>
+        <SketchFilters />
+        <main className="notebook-shell items-center justify-center text-center gap-3">
+          <div
+            className="w-full max-w-[320px] rounded-[22px_18px_24px_19px] border-[3px] border-[var(--ink)] bg-[var(--paper)] p-5"
+            style={{ boxShadow: "5px 6px 0 var(--ink)" }}
+          >
+            <h1 className="font-sketch text-[1.45rem] font-extrabold leading-tight text-[var(--ink)]">
+              Không tìm thấy cuốn sổ này rồi!
+            </h1>
+            <p className="mt-2 text-[0.88rem] leading-relaxed text-[var(--ink-soft)]">
+              Mã{" "}
+              <strong className="font-sketch text-[var(--ink)] tabular-nums">
+                #{formatRoomCodeDisplay(roomCode)}
+              </strong>{" "}
+              chưa tồn tại hoặc gõ nhầm mất 1 số rồi.
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <Link
+                href="/"
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playPaperFlip(true);
+                }}
+                className="font-sketch sketch-card-btn w-full rounded-[16px] bg-[var(--butter-pastel)] py-2.5 text-[0.95rem] font-extrabold text-[var(--ink)] no-underline"
+                style={{ boxShadow: "3px 3px 0 var(--ink)" }}
+              >
+                Về trang chủ nhập lại
+              </Link>
+              <button
+                type="button"
+                disabled={creatingReplacement}
+                onClick={handleCreateReplacementRoom}
+                className="font-sketch sketch-card-btn w-full rounded-[16px] bg-[var(--oil-tangerine)] py-2.5 text-[0.95rem] font-extrabold text-[var(--ink)] disabled:opacity-60"
+                style={{ boxShadow: "3px 3px 0 var(--ink)" }}
+              >
+                {creatingReplacement ? "Đang gấp sổ…" : "Mở 1 cuốn sổ mới"}
+              </button>
+            </div>
+          </div>
+        </main>
+      </>
+    );
+  }
 
   return (
     <>

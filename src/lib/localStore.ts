@@ -21,8 +21,11 @@ function getStore(): Map<string, LocalRoomRecord> {
 }
 
 export function generateRoomCode(): string {
-  const bytes = crypto.randomBytes(6).toString("hex"); // 12 chars
-  return `meo-${bytes}`;
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export function hasLocalRoom(code: string): boolean {
+  return getStore().has(code);
 }
 
 export function getOrCreateLocalRoom(code: string): LocalRoomRecord {

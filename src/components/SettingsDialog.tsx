@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { MemberSlot } from "@/lib/types";
+import { formatRoomCodeDisplay, type MemberSlot } from "@/lib/types";
 import { soundEngine } from "@/lib/soundEngine";
 import { CloseIcon } from "./HandIcons";
 
@@ -44,7 +44,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [nameInput, setNameInput] = useState(myName);
-  const [copied, setCopied] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<"code" | "link" | null>(null);
   const [savingName, setSavingName] = useState(false);
   const [switchingSlot, setSwitchingSlot] = useState(false);
 
@@ -63,6 +63,19 @@ export function SettingsDialog({
   }, [open]);
 
   const inviteSlot: MemberSlot = mySlot === 1 ? 2 : 1;
+  const isSixDigit = /^\d{6}$/.test(roomCode);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      soundEngine.unlock();
+      soundEngine.playSuccessChime();
+      setCopiedKind("code");
+      window.setTimeout(() => setCopiedKind(null), 1800);
+    } catch {
+      window.prompt("Sao chép mã phòng:", roomCode);
+    }
+  };
 
   const handleCopyLink = async () => {
     const configuredBase = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
@@ -75,8 +88,8 @@ export function SettingsDialog({
       await navigator.clipboard.writeText(url);
       soundEngine.unlock();
       soundEngine.playSuccessChime();
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setCopiedKind("link");
+      window.setTimeout(() => setCopiedKind(null), 1800);
     } catch {
       // Fallback prompt if clipboard API blocked
       window.prompt("Sao chép link mời bạn ấy vào phòng:", url);
@@ -134,22 +147,43 @@ export function SettingsDialog({
         </div>
 
         <div className="flex flex-col gap-3.5">
-          {/* 1) Share link */}
+          {/* 1) Share code & invite link */}
           <div className="rounded-[15px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] p-3">
             <p className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]">
-              Link mời bạn vào Ghế {inviteSlot}
+              Mời bạn vào Ghế {inviteSlot}
             </p>
-            <p className="mt-0.5 text-[0.76rem] text-[var(--ink-soft)] break-all">
-              /r/{roomCode}?join={inviteSlot}
+            <div className="mt-1.5 rounded-[12px] border-2 border-dashed border-[var(--ink)]/35 bg-[#FFFCF5] px-3 py-2 text-center">
+              <span
+                className={
+                  isSixDigit
+                    ? "font-sketch text-[1.45rem] font-extrabold tracking-[0.14em] text-[var(--ink)] tabular-nums"
+                    : "font-sketch text-[0.95rem] font-bold text-[var(--ink)] break-all"
+                }
+              >
+                {formatRoomCodeDisplay(roomCode)}
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="font-sketch sketch-card-btn w-full rounded-[13px] bg-[var(--paper)] py-2 text-[0.86rem] font-bold text-[var(--ink)]"
+                style={{ boxShadow: "2px 3px 0 var(--ink)" }}
+              >
+                {copiedKind === "code" ? "Đã chép mã!" : "Chép mã"}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="font-sketch sketch-card-btn w-full rounded-[13px] bg-[var(--butter-pastel)] py-2 text-[0.86rem] font-bold text-[var(--ink)]"
+                style={{ boxShadow: "2px 3px 0 var(--ink)" }}
+              >
+                {copiedKind === "link" ? "Đã chép link!" : "Chép link mời"}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[0.72rem] text-[var(--ink-soft)]">
+              Đọc mã hoặc gửi link để bạn ấy vào thẳng Ghế {inviteSlot}.
             </p>
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="font-sketch sketch-card-btn mt-2.5 w-full rounded-[13px] bg-[var(--butter-pastel)] py-2 text-[0.9rem] font-bold text-[var(--ink)]"
-              style={{ boxShadow: "3px 3px 0 var(--ink)" }}
-            >
-              {copied ? "Đã chép link rồi!" : `Chép link mời Ghế ${inviteSlot}`}
-            </button>
           </div>
 
           {/* 2) Edit nickname */}

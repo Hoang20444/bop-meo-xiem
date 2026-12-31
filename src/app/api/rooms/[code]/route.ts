@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getVapidPublicKey, isSupabaseServerConfigured } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabaseServer";
-import { getLocalRoomSnapshot, setLocalMember } from "@/lib/localStore";
+import {
+  getLocalRoomSnapshot,
+  hasLocalRoom,
+  setLocalMember,
+} from "@/lib/localStore";
 import {
   isValidKnockKind,
   isValidRoomCode,
@@ -24,6 +28,12 @@ export async function GET(
   const vapidPublicKey = getVapidPublicKey();
 
   if (!isSupabaseServerConfigured()) {
+    if (!hasLocalRoom(code)) {
+      return NextResponse.json(
+        { error: "Không tìm thấy cuốn sổ này rồi!", notFound: true },
+        { status: 404 },
+      );
+    }
     const snap = getLocalRoomSnapshot(code);
     const payload: RoomStatePayload = {
       code: snap.code,
@@ -37,23 +47,17 @@ export async function GET(
   }
 
   const supabase = getSupabaseAdmin()!;
-  let { data: room } = await supabase
+  const { data: room } = await supabase
     .from("rooms")
     .select("id, code")
     .eq("code", code)
     .maybeSingle();
 
   if (!room) {
-    // Lazily create room if someone visits a valid custom/shared code
-    const { data: created, error: createErr } = await supabase
-      .from("rooms")
-      .insert({ code })
-      .select("id, code")
-      .single();
-    if (createErr || !created) {
-      return NextResponse.json({ error: "Không tìm thấy phòng." }, { status: 404 });
-    }
-    room = created;
+    return NextResponse.json(
+      { error: "Không tìm thấy cuốn sổ này rồi!", notFound: true },
+      { status: 404 },
+    );
   }
 
   const [{ data: memberRows }, { data: knockRows }, { data: pushRows }] = await Promise.all([
