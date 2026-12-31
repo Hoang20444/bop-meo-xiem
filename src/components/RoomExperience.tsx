@@ -1665,7 +1665,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         {!keyboardOpen && !drawMode && showIosBanner && isIosSafariNeedsInstall && !showOnboarding && (
           <div data-cat-obstacle className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)]/65 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0">
             <span>
-              Muốn iPhone báo chuông? Bấm <strong>Chia sẻ (↗)</strong> →{" "}
+              Muốn iPhone báo chuông? Bấm <strong>Chia sẻ trong Safari (↗)</strong> →{" "}
               <strong>Thêm vào MH chính</strong>
             </span>
             <button
