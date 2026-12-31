@@ -1415,8 +1415,12 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     <>
       <SketchFilters />
 
-      <main className={`notebook-shell${keyboardOpen ? " keyboard-open" : ""}`}>
-        <header data-cat-obstacle className="relative z-30 flex items-center justify-between gap-2 shrink-0">
+      <main
+        className={`notebook-shell${keyboardOpen ? " keyboard-open" : ""} ${
+          drawMode ? "z-30 pointer-events-none" : "z-10"
+        }`}
+      >
+        <header data-cat-obstacle className="relative z-30 pointer-events-auto flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Link
               href="/"
@@ -1520,7 +1524,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           </div>
         </header>
 
-        {!keyboardOpen && showIosBanner && isIosSafariNeedsInstall && !showOnboarding && (
+        {!keyboardOpen && !drawMode && showIosBanner && isIosSafariNeedsInstall && !showOnboarding && (
           <div data-cat-obstacle className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)]/65 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0">
             <span>
               Muốn iPhone báo chuông? Bấm <strong>Chia sẻ (↗)</strong> →{" "}
@@ -1540,7 +1544,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         {!loading && !showOnboarding && sameSlotConflict && mySlot !== null && (
           <div
             data-cat-obstacle
-            className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--oil-tangerine)]/45 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0"
+            className="relative z-10 pointer-events-auto mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--oil-tangerine)]/45 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0"
           >
             <span className="min-w-0 leading-snug">
               Đang có 2 máy/tab ngồi chung <strong>Ghế {mySlot}</strong>!
@@ -1556,6 +1560,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         )}
 
         {!keyboardOpen &&
+          !drawMode &&
           !loading &&
           !showOnboarding &&
           pushSupported &&
@@ -1632,7 +1637,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           )}
         </section>
 
-        <footer data-cat-obstacle className="relative z-30 flex flex-col gap-2 shrink-0 w-full">
+        <footer data-cat-obstacle className="relative z-30 pointer-events-auto flex flex-col gap-2 shrink-0 w-full">
           {drawMode ? (
             <div
               role="toolbar"
@@ -1815,7 +1820,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           <div
             role="status"
             aria-live="polite"
-            className="font-sketch absolute bottom-20 left-1/2 -translate-x-1/2 z-50 rounded-[14px] border-2 border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-[0.82rem] font-bold text-[var(--ink)] shadow-[3px_3px_0_var(--ink)] whitespace-nowrap"
+            className="font-sketch pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 z-50 rounded-[14px] border-2 border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-[0.82rem] font-bold text-[var(--ink)] shadow-[3px_3px_0_var(--ink)] whitespace-nowrap"
           >
             {toast}
           </div>
