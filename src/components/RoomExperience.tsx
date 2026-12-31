@@ -7,6 +7,7 @@ import {
   computeMessageBubbleDurationMs,
   detectMessageMood,
   KNOCK_KIND_MAP,
+  type CatDragEvent,
   type CatInteractAction,
   type CatInteractEvent,
   type ChatMessage,
@@ -23,6 +24,7 @@ import {
   CanvasBongoCat,
   type CatActionSignal,
   type CatBehaviorEvent,
+  type CatDragSyncPayload,
   type CatSpeechBubble,
 } from "./CanvasBongoCat";
 import { BoopButton } from "./BoopButton";
@@ -179,6 +181,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const seenKnockIdsRef = useRef<Set<string>>(new Set());
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const seenInteractIdsRef = useRef<Set<string>>(new Set());
+  const remoteDragHandlerRef = useRef<((ev: CatDragEvent) => void) | null>(null);
   const lastInteractBroadcastAtRef = useRef<Record<string, number>>({});
   const lastInteractPushAtRef = useRef(0);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowser>>["channel"]> | null>(null);
@@ -463,6 +466,46 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     [mySlot, showBubble],
   );
 
+  // Live synchronized drag-and-drop (normalized 0..1 coordinates)
+  const handleLocalCatDrag = useCallback(
+    (payload: CatDragSyncPayload) => {
+      if (!mySlot || !myName) return;
+      const ev: CatDragEvent = {
+        senderSlot: mySlot,
+        senderName: myName,
+        ...payload,
+      };
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "cat_drag",
+        payload: ev,
+      });
+      localBroadcastRef.current?.postMessage({ type: "cat_drag", event: ev });
+    },
+    [myName, mySlot],
+  );
+
+  const handleIncomingCatDrag = useCallback(
+    (ev: CatDragEvent) => {
+      if (!ev || ev.senderSlot === mySlot) return;
+      remoteDragHandlerRef.current?.(ev);
+      if (ev.phase === "start") {
+        const copy = buildCatInteractCopy(ev.senderName, "pickup");
+        showBubble(copy.bubbleText, "#6D5244", `từ ${ev.senderName}`, "action", 3200);
+      }
+    },
+    [mySlot, showBubble],
+  );
+
+  const handleRemoteDropLanded = useCallback(
+    (dizzy: boolean, senderName: string) => {
+      const who = senderName || friendName;
+      const copy = buildCatInteractCopy(who, dizzy ? "drop_dizzy" : "drop");
+      showBubble(copy.bubbleText, "#6D5244", `từ ${who}`, "action", 3000);
+    },
+    [friendName, showBubble],
+  );
+
   // Emit local cat interaction to partner (Realtime + rate-limited Web Push when offline)
   const emitCatInteraction = useCallback(
     (action: CatInteractAction) => {
@@ -472,22 +515,26 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       if (now - lastSent < 1200) return;
       lastInteractBroadcastAtRef.current[action] = now;
 
-      const event: CatInteractEvent = {
-        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-        roomCode,
-        senderSlot: mySlot,
-        senderName: myName,
-        action,
-        createdAt: new Date(now).toISOString(),
-      };
-      seenInteractIdsRef.current.add(event.id);
+      const isDragAction =
+        action === "pickup" || action === "drop" || action === "drop_dizzy";
+      if (!isDragAction) {
+        const event: CatInteractEvent = {
+          id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+          roomCode,
+          senderSlot: mySlot,
+          senderName: myName,
+          action,
+          createdAt: new Date(now).toISOString(),
+        };
+        seenInteractIdsRef.current.add(event.id);
 
-      channelRef.current?.send({
-        type: "broadcast",
-        event: "cat_interact",
-        payload: event,
-      });
-      localBroadcastRef.current?.postMessage({ type: "cat_interact", event });
+        channelRef.current?.send({
+          type: "broadcast",
+          event: "cat_interact",
+          payload: event,
+        });
+        localBroadcastRef.current?.postMessage({ type: "cat_interact", event });
+      }
 
       if (!friendOnline && mode === "supabase" && now - lastInteractPushAtRef.current >= 20000) {
         lastInteractPushAtRef.current = now;
@@ -714,6 +761,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         .on("broadcast", { event: "cat_interact" }, ({ payload }) => {
           handleIncomingCatInteract(payload as CatInteractEvent);
         })
+        .on("broadcast", { event: "cat_drag" }, ({ payload }) => {
+          handleIncomingCatDrag(payload as CatDragEvent);
+        })
         .on("broadcast", { event: "chat_message" }, ({ payload }) => {
           handleIncomingChatMessage(payload as ChatMessage);
         })
@@ -807,6 +857,8 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           triggerIncomingKnock(msg.knock as KnockEvent, false);
         } else if (msg?.type === "cat_interact" && msg.event) {
           handleIncomingCatInteract(msg.event as CatInteractEvent);
+        } else if (msg?.type === "cat_drag" && msg.event) {
+          handleIncomingCatDrag(msg.event as CatDragEvent);
         } else if (msg?.type === "chat_message" && msg.message) {
           handleIncomingChatMessage(msg.message as ChatMessage);
         } else if (msg?.type === "chat_delete" && typeof msg.id === "string") {
@@ -849,6 +901,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       };
     }
   }, [
+    handleIncomingCatDrag,
     handleIncomingCatInteract,
     handleIncomingChatDelete,
     handleIncomingChatMessage,
@@ -1536,6 +1589,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           keyboardEnabled={!showOnboarding && !showSettings && !showHistory}
           isPartnerTyping={partnerTyping}
           onBubbleClick={handleBubbleClick}
+          onDragSync={handleLocalCatDrag}
+          remoteDragHandlerRef={remoteDragHandlerRef}
+          onRemoteDropLanded={handleRemoteDropLanded}
           onBehaviorEvent={(ev) => {
             if (ev === "pickup" || ev === "drop" || ev === "drop_dizzy") {
               const pool = WHISPER_BY_EVENT[ev];

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { RefObject } from "react";
+import type { MutableRefObject, RefObject } from "react";
 import { soundEngine } from "@/lib/soundEngine";
+import type { CatDragEvent, CatDragPhase } from "@/lib/types";
 
 export type SpriteName =
   | "idle_open"
@@ -176,6 +177,15 @@ type BehaviorMode =
   | "sit_angle"
   | "happy_twirl";
 
+export interface CatDragSyncPayload {
+  phase: CatDragPhase;
+  nx: number;
+  ny: number;
+  nvx: number;
+  dizzy?: boolean;
+  ts: number;
+}
+
 interface CanvasBongoCatProps {
   /** External trigger when user taps BoopButton or receives a knock */
   signal?: CatActionSignal | null;
@@ -203,6 +213,12 @@ interface CanvasBongoCatProps {
   isPartnerTyping?: boolean;
   /** Optional click handler on the cat's speech bubble */
   onBubbleClick?: () => void;
+  /** Throttled live drag sync callback (normalized viewport coordinates) */
+  onDragSync?: (payload: CatDragSyncPayload) => void;
+  /** Ref populated with a direct handler for incoming remote drag events (bypasses React state) */
+  remoteDragHandlerRef?: MutableRefObject<((ev: CatDragEvent) => void) | null>;
+  /** Called locally when a remote partner's dropped cat touches down */
+  onRemoteDropLanded?: (dizzy: boolean, senderName: string) => void;
 }
 
 const DEG = Math.PI / 180;
@@ -216,6 +232,34 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function toNormalizedDrag(
+  x: number,
+  y: number,
+  vx: number,
+  W: number,
+  H: number,
+): { nx: number; ny: number; nvx: number } {
+  return {
+    nx: clamp((x - 40) / Math.max(1, W - 80), 0, 1),
+    ny: clamp((y - 96) / Math.max(1, H - 108), 0, 1),
+    nvx: clamp(vx / Math.max(320, W), -3, 3),
+  };
+}
+
+function fromNormalizedDrag(
+  nx: number,
+  ny: number,
+  nvx: number,
+  W: number,
+  H: number,
+): { x: number; y: number; vx: number } {
+  return {
+    x: 40 + clamp(nx, 0, 1) * Math.max(0, W - 80),
+    y: 96 + clamp(ny, 0, 1) * Math.max(0, H - 108),
+    vx: clamp(nvx * Math.max(320, W), -950, 950),
+  };
 }
 
 function normDeg(deg: number): number {
@@ -364,6 +408,9 @@ export function CanvasBongoCat({
   onBehaviorEvent,
   isPartnerTyping = false,
   onBubbleClick,
+  onDragSync,
+  remoteDragHandlerRef,
+  onRemoteDropLanded,
 }: CanvasBongoCatProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -383,12 +430,16 @@ export function CanvasBongoCat({
   const interactiveRef = useRef(keyboardEnabled);
   const behaviorEventRef = useRef(onBehaviorEvent);
   const partnerTypingRef = useRef(isPartnerTyping);
+  const dragSyncRef = useRef(onDragSync);
+  const remoteDropLandedRef = useRef(onRemoteDropLanded);
 
   isChargingRef.current = isCharging;
   chargeRef.current = chargeProgress;
   interactiveRef.current = keyboardEnabled;
   behaviorEventRef.current = onBehaviorEvent;
   partnerTypingRef.current = isPartnerTyping;
+  dragSyncRef.current = onDragSync;
+  remoteDropLandedRef.current = onRemoteDropLanded;
 
   const simRef = useRef({
     initializedPos: false,
@@ -498,6 +549,22 @@ export function CanvasBongoCat({
     dragPeakSpeed: 0,
     dragDizzyUntil: 0,
     postDropDizzyUntil: 0,
+
+    // Synchronized remote drag state (zero React re-renders)
+    remoteDragging: false,
+    remoteDragUpdatedAt: 0,
+    remoteDragLastTs: 0,
+    remoteDragSenderSlot: 0,
+    remoteDragSenderName: "",
+    remoteTargetX: 160,
+    remoteTargetY: 180,
+    remoteDropActive: false,
+    remoteDropDizzy: false,
+    remoteDropTargetX: 160,
+    remoteDropTargetY: 180,
+    dragSyncLastSentAt: 0,
+    dragSyncLastNx: -1,
+    dragSyncLastNy: -1,
 
     particles: [] as Particle[],
     reducedMotion: false,
@@ -835,6 +902,177 @@ export function CanvasBongoCat({
       soundEngine.playKeyThock(side);
     }
   };
+
+  const emitLocalDrag = (
+    phase: CatDragPhase,
+    W: number,
+    H: number,
+    x: number,
+    y: number,
+    vx: number,
+    dizzy?: boolean,
+  ) => {
+    const s = simRef.current;
+    const { nx, ny, nvx } = toNormalizedDrag(x, y, vx, W, H);
+    const now = performance.now();
+    if (phase === "move") {
+      const elapsed = now - s.dragSyncLastSentAt;
+      const moved =
+        Math.abs(nx - s.dragSyncLastNx) > 0.003 ||
+        Math.abs(ny - s.dragSyncLastNy) > 0.003;
+      if (!((moved && elapsed >= 55) || elapsed >= 800)) {
+        return;
+      }
+    }
+    s.dragSyncLastSentAt = now;
+    s.dragSyncLastNx = nx;
+    s.dragSyncLastNy = ny;
+    dragSyncRef.current?.({ phase, nx, ny, nvx, dizzy, ts: Date.now() });
+  };
+
+  useEffect(() => {
+    if (!remoteDragHandlerRef) return;
+
+    const beginRemoteLift = (now: number) => {
+      const s = simRef.current;
+      interruptToInteractive(now);
+      s.mode = "idle";
+      s.peekSlide = 0;
+      s.heartMode = "none";
+      s.potScale = 0;
+      s.canAlpha = 0;
+      s.escapingObstacle = false;
+      s.remoteDragging = true;
+      s.remoteDropActive = false;
+      s.dropLandingPending = false;
+      s.dropGlideVx = 0;
+      s.hopY = 0;
+      s.hopVy = 0;
+      s.dragPeakSpeed = 0;
+      s.dragDizzyUntil = 0;
+      s.postDropDizzyUntil = 0;
+      s.dragTrailTimer = 0;
+      setFace("face_pickup", 400);
+      soundEngine.playPickup();
+      spawnParticles("star", 2, s.posX, s.posY - 26, "#F6D476");
+    };
+
+    const triggerRemoteDrop = (
+      now: number,
+      targetX: number,
+      targetY: number,
+      dizzy: boolean,
+    ) => {
+      const s = simRef.current;
+      s.remoteDragging = false;
+      s.remoteDropActive = true;
+      s.remoteDropDizzy = dizzy;
+      s.remoteDropTargetX = targetX;
+      s.remoteDropTargetY = targetY;
+      s.targetX = targetX;
+      s.targetY = targetY;
+      s.escapingObstacle = false;
+      s.yawTargetDeg = 0;
+      if (s.reducedMotion) {
+        const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
+        const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+        const catSize = fullScreen
+          ? Math.max(114, Math.min(156, Math.min(W, H) * 0.29))
+          : 168;
+        s.posX = targetX;
+        s.posY = targetY;
+        s.hopY = 0;
+        s.hopVy = 0;
+        s.dragLift = 0;
+        s.dropLandingPending = false;
+        s.remoteDropActive = false;
+        s.dragSwingAngle = 0;
+        s.nextBehaviorAt = now + 9500 + Math.random() * 2000;
+        soundEngine.playDropLand(dizzy);
+        remoteDropLandedRef.current?.(dizzy, s.remoteDragSenderName);
+        if (fullScreen && !isSpotSafe(s.posX, s.posY, catSize, W, H, obstaclesRef.current)) {
+          const safe = findNearestSafeSpot(
+            s.posX,
+            s.posY,
+            catSize,
+            W,
+            H,
+            obstaclesRef.current,
+            s.homeX,
+            s.homeY,
+          );
+          s.targetX = safe.x;
+          s.targetY = safe.y;
+          s.mode = "walk_to";
+          s.modeStartedAt = now;
+          s.escapingObstacle = true;
+        }
+      } else {
+        s.hopY = -Math.max(22, s.dragLift || 38);
+        s.hopVy = -45;
+        s.dragLift = 0;
+        s.dropLandingPending = true;
+        s.dropGlideVx = 0;
+        setFace("face_falling", 600);
+      }
+    };
+
+    const applyRemoteDragEvent = (ev: CatDragEvent) => {
+      const s = simRef.current;
+      if (compact || s.dragging) return;
+      if (s.remoteDragSenderSlot === ev.senderSlot && ev.ts < s.remoteDragLastTs) return;
+      s.remoteDragSenderSlot = ev.senderSlot;
+      s.remoteDragSenderName = ev.senderName;
+      s.remoteDragLastTs = ev.ts;
+
+      const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
+      const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+      const mapped = fromNormalizedDrag(ev.nx, ev.ny, ev.nvx, W, H);
+
+      if (document.visibilityState === "hidden") {
+        if (ev.phase === "end") {
+          s.posX = mapped.x;
+          s.posY = mapped.y;
+          s.targetX = mapped.x;
+          s.targetY = mapped.y;
+          s.remoteDragging = false;
+          s.dropLandingPending = false;
+          s.remoteDropActive = false;
+          s.mode = "idle";
+        } else {
+          s.remoteTargetX = mapped.x;
+          s.remoteTargetY = mapped.y;
+          s.posX = mapped.x;
+          s.posY = mapped.y;
+        }
+        return;
+      }
+
+      const now = performance.now();
+      if (ev.phase === "start") {
+        s.remoteDragUpdatedAt = now;
+        s.remoteTargetX = mapped.x;
+        s.remoteTargetY = mapped.y;
+        s.dragVx = mapped.vx;
+        beginRemoteLift(now);
+      } else if (ev.phase === "move") {
+        s.remoteDragUpdatedAt = now;
+        s.remoteTargetX = mapped.x;
+        s.remoteTargetY = mapped.y;
+        s.dragVx = s.dragVx * 0.35 + mapped.vx * 0.65;
+        if (!s.remoteDragging) {
+          beginRemoteLift(now);
+        }
+      } else if (ev.phase === "end") {
+        triggerRemoteDrop(now, mapped.x, mapped.y, Boolean(ev.dizzy));
+      }
+    };
+
+    remoteDragHandlerRef.current = applyRemoteDragEvent;
+    return () => {
+      remoteDragHandlerRef.current = null;
+    };
+  }, [compact, fullScreen, remoteDragHandlerRef]);
 
   const startHeartSequence = (now: number) => {
     const s = simRef.current;
@@ -1178,10 +1416,12 @@ export function CanvasBongoCat({
           s.targetY = s.homeY;
         }
 
+        const isHeld = s.dragging || s.remoteDragging;
+
         // -------------------------------------------------------------
         // 1. AUTONOMOUS FULL-SCREEN 360° BEHAVIOR STATE MACHINE
         // -------------------------------------------------------------
-        if (!compact && !s.dragging && !s.dropLandingPending && !charging && !s.reducedMotion) {
+        if (!compact && !isHeld && !s.dropLandingPending && !charging && !s.reducedMotion) {
           // If resting on top of any interactive obstacle (e.g. after resize/drop), immediately walk off!
           if (
             fullScreen &&
@@ -1572,7 +1812,7 @@ export function CanvasBongoCat({
           s.mode === "peek_walk_off" ||
           s.mode === "peek_return";
 
-        if (!s.dragging && !s.reducedMotion) {
+        if (!isHeld && !s.reducedMotion) {
           if (isWalkingMode) {
             const dx = s.targetX - s.posX;
             const dy = s.targetY - s.posY;
@@ -1683,7 +1923,35 @@ export function CanvasBongoCat({
             const turnRate = s.mode === "admire_back" ? 3.2 : 6.4;
             s.yawDeg = normDeg(s.yawDeg + dYaw * (1 - Math.exp(-turnRate * dt)));
           }
-        } else if (s.dragging) {
+        } else if (isHeld) {
+          if (s.remoteDragging) {
+            if (now - s.remoteDragUpdatedAt > 2600) {
+              s.remoteDragging = false;
+              s.remoteDropActive = true;
+              s.remoteDropDizzy = false;
+              s.remoteDropTargetX = s.posX;
+              s.remoteDropTargetY = s.posY;
+              s.targetX = s.posX;
+              s.targetY = s.posY;
+              s.escapingObstacle = false;
+              s.yawTargetDeg = 0;
+              s.hopY = -Math.max(22, s.dragLift || 38);
+              s.hopVy = -45;
+              s.dragLift = 0;
+              s.dropLandingPending = true;
+              s.dropGlideVx = 0;
+              setFace("face_falling", 600);
+            } else if (s.reducedMotion) {
+              s.posX = s.remoteTargetX;
+              s.posY = s.remoteTargetY;
+            } else {
+              s.posX = damp(s.posX, s.remoteTargetX, 18, dt);
+              s.posY = damp(s.posY, s.remoteTargetY, 18, dt);
+            }
+          } else if (s.dragging) {
+            emitLocalDrag("move", W, H, s.posX, s.posY, s.dragVx);
+          }
+
           s.vx = 0;
           s.vy = 0;
           s.dragVx = damp(s.dragVx, 0, 5.5, dt);
@@ -1741,11 +2009,16 @@ export function CanvasBongoCat({
             ? Math.abs(Math.sin((s.walkFramePhase / 12) * Math.PI * 2)) * 5
             : 0;
 
-        if (!s.dragging) {
+        if (!isHeld) {
           s.dragLift = damp(s.dragLift, 0, 14, dt);
           if (s.dropLandingPending && s.hopY < 0) {
-            s.posX = clamp(s.posX + s.dropGlideVx * dt, 42, Math.max(42, W - 42));
-            s.dropGlideVx = damp(s.dropGlideVx, 0, 3.2, dt);
+            if (s.remoteDropActive) {
+              s.posX = damp(s.posX, s.remoteDropTargetX, 16, dt);
+              s.posY = damp(s.posY, s.remoteDropTargetY, 16, dt);
+            } else {
+              s.posX = clamp(s.posX + s.dropGlideVx * dt, 42, Math.max(42, W - 42));
+              s.dropGlideVx = damp(s.dropGlideVx, 0, 3.2, dt);
+            }
             s.dragSwingAngle = damp(s.dragSwingAngle, 0, 12, dt);
             s.dragSwingVel = 0;
             setFace("face_falling", 220);
@@ -1762,8 +2035,15 @@ export function CanvasBongoCat({
           if (s.hopY >= 0) {
             s.hopY = 0;
             if (s.dropLandingPending) {
-              const wasFlungFast =
-                s.dragPeakSpeed >= 360 || Math.abs(s.dropGlideVx) >= 60;
+              const wasRemoteDrop = s.remoteDropActive;
+              const wasFlungFast = wasRemoteDrop
+                ? s.remoteDropDizzy
+                : s.dragPeakSpeed >= 360 || Math.abs(s.dropGlideVx) >= 60;
+              if (wasRemoteDrop) {
+                s.posX = s.remoteDropTargetX;
+                s.posY = s.remoteDropTargetY;
+                s.remoteDropActive = false;
+              }
               s.dropLandingPending = false;
               s.dropGlideVx = 0;
               s.dragSwingAngle = 0;
@@ -1771,6 +2051,7 @@ export function CanvasBongoCat({
               s.scaleX = 1.26;
               s.scaleY = 0.76;
               s.tailImpulse = 22;
+              s.nextBehaviorAt = now + 9500 + Math.random() * 2000;
               spawnParticles("ring", 1, s.posX, s.posY + 2, "#E8B8A2");
               spawnParticles("dust", 5, s.posX, s.posY);
               soundEngine.playDropLand(wasFlungFast);
@@ -1778,11 +2059,19 @@ export function CanvasBongoCat({
                 setFace("face_dizzy", 1250);
                 s.postDropDizzyUntil = now + 1250;
                 spawnParticles("star", 4, s.posX, s.posY - 84, "#F6D476");
-                behaviorEventRef.current?.("drop_dizzy");
+                if (wasRemoteDrop) {
+                  remoteDropLandedRef.current?.(true, s.remoteDragSenderName);
+                } else {
+                  behaviorEventRef.current?.("drop_dizzy");
+                }
               } else {
                 setFace("face_land_squish", 950);
                 spawnParticles("star", 2, s.posX, s.posY - 26, "#F6D476");
-                behaviorEventRef.current?.("drop");
+                if (wasRemoteDrop) {
+                  remoteDropLandedRef.current?.(false, s.remoteDragSenderName);
+                } else {
+                  behaviorEventRef.current?.("drop");
+                }
               }
 
               if (fullScreen && !isSpotSafe(s.posX, s.posY, catSize, W, H, obstacles)) {
@@ -1816,12 +2105,12 @@ export function CanvasBongoCat({
 
         const chargeSquashX = charging ? 1 + charge * 0.14 : 1;
         const chargeSquashY = charging ? 1 - charge * 0.17 : 1;
-        const targetScaleX = s.dragging
+        const targetScaleX = isHeld
           ? 0.9
           : s.dropLandingPending && s.hopY < 0
             ? 0.94
             : chargeSquashX + s.sleepSettle * 0.07;
-        const targetScaleY = s.dragging
+        const targetScaleY = isHeld
           ? 1.13
           : s.dropLandingPending && s.hopY < 0
             ? 1.07
@@ -1842,16 +2131,16 @@ export function CanvasBongoCat({
           ? 0
           : Math.sin(now * (s.sleepSettle > 0.4 ? 0.0021 : 0.0036) - 0.55) * 1.9;
         const targetHeadTilt =
-          now < s.postDropDizzyUntil && !s.dragging
+          now < s.postDropDizzyUntil && !isHeld
             ? Math.sin(now * 0.016) * 9
-            : partnerTypingRef.current && s.mode === "idle" && !s.dragging
+            : partnerTypingRef.current && s.mode === "idle" && !isHeld
               ? 9 + Math.sin(now * 0.005) * 2
               : s.mode === "curious_tilt" || s.mode === "wave_hello" || s.mode === "drowsy"
                 ? s.headTiltTarget
                 : s.sleepSettle > 0.4
                   ? 6.5
                   : cursorTilt + s.headTiltTarget * 0.5;
-        if (partnerTypingRef.current && s.mode === "idle" && !s.dragging) {
+        if (partnerTypingRef.current && s.mode === "idle" && !isHeld) {
           s.yawTargetDeg = 0;
         }
         s.headTilt = damp(s.headTilt, targetHeadTilt, 8.5, dt);
@@ -1864,14 +2153,14 @@ export function CanvasBongoCat({
         );
         if (s.mode !== "drowsy") s.headDropTarget = damp(s.headDropTarget, 0, 6, dt);
 
-        const wagFreq = s.dragging
+        const wagFreq = isHeld
           ? 0.014
           : s.heartMode === "hug"
             ? 0.013
             : s.sleepSettle > 0.4
               ? 0.0022
               : 0.0042;
-        const wagAmp = s.dragging
+        const wagAmp = isHeld
           ? 22
           : s.heartMode === "hug"
             ? 15
@@ -1886,7 +2175,7 @@ export function CanvasBongoCat({
         let targetRPawDeg = 0;
         let targetRPawY = 0;
 
-        if (s.dragging) {
+        if (isHeld) {
           targetLPawDeg = Math.sin(now * 0.013) * 34;
           targetLPawY = -12 + Math.cos(now * 0.013) * 4;
         } else if (s.dropLandingPending && s.hopY < 0) {
@@ -1912,7 +2201,7 @@ export function CanvasBongoCat({
         }
 
         if (s.mode !== "wave_hello") {
-          if (s.dragging) {
+          if (isHeld) {
             targetRPawDeg = Math.sin(now * 0.013 + Math.PI) * 34;
             targetRPawY = -12 + Math.cos(now * 0.013 + Math.PI) * 4;
           } else if (s.dropLandingPending && s.hopY < 0) {
@@ -1948,7 +2237,7 @@ export function CanvasBongoCat({
         const yawDistFromFront = Math.abs(shortestDeltaDeg(s.yawDeg, 0));
         const nearHome =
           !compact &&
-          !s.dragging &&
+          !isHeld &&
           s.mode !== "sleep_settle" &&
           Math.hypot(s.posX - s.homeX, s.posY - s.homeY) < 34 &&
           yawDistFromFront < 28 &&
@@ -2119,10 +2408,10 @@ export function CanvasBongoCat({
             );
         if (shadowAlpha > 0.01) {
           const heightOffGround = Math.max(0, s.dragLift - s.hopY);
-          const shadowScale = s.dragging
+          const shadowScale = isHeld
             ? 0.6
             : Math.max(0.55, 1 - (heightOffGround + verticalWalkBob) / 110);
-          const shadowOpacity = s.dragging
+          const shadowOpacity = isHeld
             ? 0.09
             : Math.max(0.08, 0.14 - heightOffGround / 480);
           ctx.save();
@@ -2236,19 +2525,19 @@ export function CanvasBongoCat({
           const hasTurnaround = Boolean(turnRef.current[0] && turnRef.current[6] && turnRef.current[12]);
           const hasWalkFrames = Boolean(walkRRef.current[0] && walkLRef.current[0]);
           const horizontalWalk =
-            !s.dragging &&
+            !isHeld &&
             !s.dropLandingPending &&
             walkingAmt > 0.25 &&
             Math.abs(s.vx) >= Math.abs(s.vy) * 0.65 &&
             hasWalkFrames;
           const useFrontNow =
-            s.dragging ||
+            isHeld ||
             s.dropLandingPending ||
             (!horizontalWalk && !(hasTurnaround && yawDistFromFront >= 8));
 
           if (useFrontNow !== s.wasFrontRig) {
             s.wasFrontRig = useFrontNow;
-            if (!s.dragging && !s.dropLandingPending) {
+            if (!isHeld && !s.dropLandingPending) {
               s.scaleX = 1.04;
               s.scaleY = 0.96;
             }
@@ -2256,7 +2545,7 @@ export function CanvasBongoCat({
 
           if (horizontalWalk) {
             drawWalkCycleFrame(s.vx >= 0, s.walkFramePhase);
-          } else if (!s.dragging && !s.dropLandingPending && hasTurnaround && yawDistFromFront >= 8) {
+          } else if (!isHeld && !s.dropLandingPending && hasTurnaround && yawDistFromFront >= 8) {
             drawTurnaroundFrame(s.yawDeg);
           } else {
             drawFrontRig(1);
@@ -2374,8 +2663,12 @@ export function CanvasBongoCat({
       const dy = ev.clientY - s.dragStartY;
       if ((s.dragging || Math.hypot(dx, dy) > 8) && !compact) {
         const moveNow = performance.now();
+        let justStarted = false;
         if (!s.dragging) {
+          justStarted = true;
           s.dragging = true;
+          s.remoteDragging = false;
+          s.remoteDropActive = false;
           s.mode = "idle";
           s.dropLandingPending = false;
           s.dropGlideVx = 0;
@@ -2401,6 +2694,7 @@ export function CanvasBongoCat({
         const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
         s.posX = clamp(s.dragBaseX + dx, 40, Math.max(40, W - 40));
         s.posY = clamp(s.dragBaseY + dy, 96, Math.max(96, H - 12));
+        emitLocalDrag(justStarted ? "start" : "move", W, H, s.posX, s.posY, s.dragVx);
       }
     };
 
@@ -2410,20 +2704,25 @@ export function CanvasBongoCat({
       window.removeEventListener("pointercancel", onUp);
       const upNow = performance.now();
       if (s.dragging) {
+        const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
+        const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
+        const dropGlideVx = clamp(s.dragVx * 0.16, -180, 180);
+        const predictedLandX = clamp(s.posX + dropGlideVx * 0.22, 40, Math.max(40, W - 40));
+        const willBeDizzy = s.dragPeakSpeed >= 360 || Math.abs(dropGlideVx) >= 60;
+        emitLocalDrag("end", W, H, predictedLandX, s.posY, s.dragVx, willBeDizzy);
+
         s.dragging = false;
         s.hopY = -Math.max(22, s.dragLift);
         s.hopVy = -45;
         s.dragLift = 0;
         s.dropLandingPending = true;
-        s.dropGlideVx = clamp(s.dragVx * 0.16, -180, 180);
+        s.dropGlideVx = dropGlideVx;
         setFace("face_falling", 600);
         s.yawTargetDeg = 0;
         s.targetX = s.posX;
         s.targetY = s.posY;
         s.escapingObstacle = false;
         if (s.reducedMotion) {
-          const W = fullScreen ? window.innerWidth : canvasRef.current?.clientWidth || 320;
-          const H = fullScreen ? window.innerHeight : canvasRef.current?.clientHeight || 208;
           const catSize = fullScreen
             ? Math.max(114, Math.min(156, Math.min(W, H) * 0.29))
             : 168;
@@ -2432,6 +2731,7 @@ export function CanvasBongoCat({
           s.dropLandingPending = false;
           s.dropGlideVx = 0;
           s.dragSwingAngle = 0;
+          s.nextBehaviorAt = upNow + 9500 + Math.random() * 2000;
           soundEngine.playDropLand(false);
           behaviorEventRef.current?.("drop");
           if (fullScreen && !isSpotSafe(s.posX, s.posY, catSize, W, H, obstaclesRef.current)) {

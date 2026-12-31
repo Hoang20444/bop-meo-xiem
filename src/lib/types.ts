@@ -46,6 +46,19 @@ export interface CatInteractEvent {
   createdAt: string;
 }
 
+export type CatDragPhase = "start" | "move" | "end";
+
+export interface CatDragEvent {
+  senderSlot: MemberSlot;
+  senderName: string;
+  phase: CatDragPhase;
+  nx: number; // 0..1 normalized X within usable drag bounds [40, W - 40]
+  ny: number; // 0..1 normalized Y within usable drag bounds [96, H - 12]
+  nvx: number; // horizontal velocity normalized by max(320, W)
+  dizzy?: boolean; // true on "end" when partner shook/flung fast
+  ts: number; // sender Date.now() for out-of-order protection
+}
+
 export interface ChatMessage {
   id: string;
   roomCode: string;
