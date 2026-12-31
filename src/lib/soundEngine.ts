@@ -751,7 +751,7 @@ class SketchbookSoundEngine {
     });
   }
 
-  /** Reusable dual-formant kitten syllable synthesizer with optional rolled trill */
+  /** Warm, velvety dual-formant kitten syllable synthesizer (gentle, never shrill) */
   private synthesizeMeowSyllable(
     startTime: number,
     dur: number,
@@ -775,7 +775,7 @@ class SketchbookSoundEngine {
     this.trackVoice(dur + 0.12);
 
     const t = startTime;
-    const [pStart, pPeak, pEnd] = pitches.map((f) => this.humanize(f, 24)) as [
+    const [pStart, pPeak, pEnd] = pitches.map((f) => this.humanize(f, 20)) as [
       number,
       number,
       number,
@@ -785,101 +785,123 @@ class SketchbookSoundEngine {
 
     const osc = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
-    osc.type = "sawtooth";
-    osc2.type = "triangle";
+    const oscRich = ctx.createOscillator();
+    osc.type = "triangle";
+    osc2.type = "sine";
+    oscRich.type = "sawtooth";
 
-    osc.frequency.setValueAtTime(pStart, t);
-    osc.frequency.exponentialRampToValueAtTime(pPeak, peakT);
-    osc.frequency.exponentialRampToValueAtTime(pEnd, endT);
+    const schedulePitch = (param: AudioParam) => {
+      param.setValueAtTime(pStart, t);
+      param.exponentialRampToValueAtTime(pPeak, peakT);
+      param.exponentialRampToValueAtTime(pEnd, endT);
+    };
+    schedulePitch(osc.frequency);
+    schedulePitch(osc2.frequency);
+    schedulePitch(oscRich.frequency);
 
-    osc2.frequency.setValueAtTime(pStart, t);
-    osc2.frequency.exponentialRampToValueAtTime(pPeak, peakT);
-    osc2.frequency.exponentialRampToValueAtTime(pEnd, endT);
+    // Pre-soften the subtle sawtooth layer so zero metallic buzz reaches the ear
+    const richLp = ctx.createBiquadFilter();
+    richLp.type = "lowpass";
+    richLp.frequency.value = 1500;
+    const richGain = ctx.createGain();
+    richGain.gain.value = 0.22;
 
-    // Subtle biological pitch vibrato
+    // Gentle biological pitch vibrato
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
-    lfo.frequency.value = options.vibratoHz ?? 9.2;
-    lfoGain.gain.value = options.vibratoDepth ?? 8.5;
+    lfo.frequency.value = options.vibratoHz ?? 7.2;
+    lfoGain.gain.value = options.vibratoDepth ?? 5.5;
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
+    lfoGain.connect(oscRich.frequency);
 
-    // Sweeping dual vowel formants (F1 & F2)
+    // Wider, gentler vowel formants (no whistling 2.5–3 kHz spike)
     const f1 = ctx.createBiquadFilter();
     f1.type = "bandpass";
-    f1.Q.value = 4.0;
+    f1.Q.value = 2.4;
     f1.frequency.setValueAtTime(f1Sweep[0], t);
     f1.frequency.exponentialRampToValueAtTime(f1Sweep[1], t + dur * 0.36);
     f1.frequency.exponentialRampToValueAtTime(f1Sweep[2], t + dur);
 
     const f2 = ctx.createBiquadFilter();
     f2.type = "bandpass";
-    f2.Q.value = 4.6;
+    f2.Q.value = 2.6;
     f2.frequency.setValueAtTime(f2Sweep[0], t);
     f2.frequency.exponentialRampToValueAtTime(f2Sweep[1], t + dur * 0.4);
     f2.frequency.exponentialRampToValueAtTime(f2Sweep[2], t + dur);
 
+    // Warm master syllable lowpass sweep
     const soften = ctx.createBiquadFilter();
     soften.type = "lowpass";
-    soften.frequency.value = 3400;
+    soften.Q.value = 0.65;
+    soften.frequency.setValueAtTime(1950, t);
+    soften.frequency.exponentialRampToValueAtTime(1250, t + dur);
 
-    // Pink-noise breathiness
+    // Softer pink-noise breathiness
     const breath = ctx.createBufferSource();
     breath.buffer = this.pinkNoiseBuffer;
     const bFilter = ctx.createBiquadFilter();
     bFilter.type = "bandpass";
-    bFilter.frequency.value = 1750;
-    bFilter.Q.value = 1.9;
+    bFilter.frequency.value = 1200;
+    bFilter.Q.value = 1.2;
     const bGain = ctx.createGain();
-    bGain.gain.value = options.breathLevel ?? 0.14;
+    bGain.gain.value = options.breathLevel ?? 0.085;
 
     const scale = options.gainScale ?? 1.0;
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime((0.24 + level * 0.11) * scale, t + Math.min(0.036, dur * 0.2));
-    env.gain.setValueAtTime((0.19 + level * 0.09) * scale, t + dur * 0.56);
+    env.gain.linearRampToValueAtTime(
+      (0.2 + level * 0.08) * scale,
+      t + Math.min(0.048, dur * 0.24),
+    );
+    env.gain.setValueAtTime((0.16 + level * 0.06) * scale, t + dur * 0.56);
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     const g1 = ctx.createGain();
-    g1.gain.value = 0.62;
+    g1.gain.value = 0.58;
     const g2 = ctx.createGain();
-    g2.gain.value = 0.34;
-    const gTri = ctx.createGain();
-    gTri.gain.value = 0.38;
+    g2.gain.value = 0.2;
+    const gFund = ctx.createGain();
+    gFund.gain.value = 0.48;
 
+    oscRich.connect(richLp);
+    richLp.connect(richGain);
     osc.connect(f1);
     osc.connect(f2);
-    osc2.connect(gTri);
+    richGain.connect(f1);
+    richGain.connect(f2);
+    osc2.connect(gFund);
     f1.connect(g1);
     f2.connect(g2);
     g1.connect(soften);
     g2.connect(soften);
-    gTri.connect(soften);
+    gFund.connect(soften);
     breath.connect(bFilter);
     bFilter.connect(bGain);
     bGain.connect(soften);
 
-    // Optional rolled 28 Hz opening trill (authentic "prr-méo!")
+    // Optional soft rolled opening trill (plush "prr-méo~")
     let outNode: AudioNode = env;
     let trillLfo: OscillatorNode | null = null;
     if (options.trillHz && options.trillHz > 0) {
       const trillEnd = t + dur * (options.trillEndFrac ?? 0.42);
       const trillAmp = ctx.createGain();
-      trillAmp.gain.value = 0.72;
+      trillAmp.gain.value = 0.8;
       trillLfo = ctx.createOscillator();
       trillLfo.type = "sine";
       trillLfo.frequency.value = options.trillHz;
       const trillDepth = ctx.createGain();
-      trillDepth.gain.setValueAtTime(0.45, t);
+      trillDepth.gain.setValueAtTime(0.3, t);
       trillDepth.gain.linearRampToValueAtTime(0.0001, trillEnd);
       const trillFm = ctx.createGain();
-      trillFm.gain.setValueAtTime(38, t);
+      trillFm.gain.setValueAtTime(18, t);
       trillFm.gain.linearRampToValueAtTime(0.0001, trillEnd);
       trillLfo.connect(trillDepth);
       trillDepth.connect(trillAmp.gain);
       trillLfo.connect(trillFm);
       trillFm.connect(osc.frequency);
       trillFm.connect(osc2.frequency);
+      trillFm.connect(oscRich.frequency);
       soften.connect(env);
       env.connect(trillAmp);
       outNode = trillAmp;
@@ -887,11 +909,12 @@ class SketchbookSoundEngine {
       soften.connect(env);
     }
 
-    this.connectOutput(outNode, 0.32, options.pan ?? 0);
+    this.connectOutput(outNode, 0.34, options.pan ?? 0);
 
     lfo.start(t);
     osc.start(t);
     osc2.start(t);
+    oscRich.start(t);
     breath.start(t);
     trillLfo?.start(t);
 
@@ -899,11 +922,12 @@ class SketchbookSoundEngine {
     lfo.stop(stopAt);
     osc.stop(stopAt);
     osc2.stop(stopAt);
+    oscRich.stop(stopAt);
     breath.stop(stopAt);
     trillLfo?.stop(stopAt);
   }
 
-  /** Varied collection of 6 cute kitten vocalizations (never repeats the same back-to-back) */
+  /** Varied collection of 6 soft, cozy kitten vocalizations (never repeats back-to-back) */
   public playMeow(intensity = 0.45): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.canSpawnVoice() || !this.pinkNoiseBuffer) return;
@@ -918,99 +942,99 @@ class SketchbookSoundEngine {
 
     switch (variant) {
       case 0:
-        // Classic warm "Méo~" (/iaʊ/ rising-falling contour)
+        // Classic soft "Méo~"
         this.synthesizeMeowSyllable(
           t,
-          0.32 + level * 0.08,
+          0.35 + level * 0.07,
           level,
-          [570, 735 + level * 45, 510],
-          0.34,
-          [820, 1320, 680],
-          [2450, 1950, 1320],
-          { vibratoHz: 9.0, vibratoDepth: 8, pan },
+          [430, 555 + level * 32, 385],
+          0.36,
+          [680, 960, 560],
+          [1750, 1520, 1120],
+          { vibratoHz: 7.0, vibratoDepth: 5.5, pan },
         );
         break;
       case 1:
-        // Playful curious "Méo?!" (rising question inflection /e -> i/)
+        // Gentle curious "Méo?~" (soft rising question)
         this.synthesizeMeowSyllable(
           t,
-          0.27 + level * 0.06,
+          0.3 + level * 0.05,
           level,
-          [475, 455, 840 + level * 50],
+          [390, 375, 595 + level * 35],
           0.28,
-          [690, 980, 1420],
-          [1680, 2100, 2680],
-          { vibratoHz: 8.5, vibratoDepth: 6, breathLevel: 0.12, pan },
+          [600, 780, 980],
+          [1420, 1650, 1850],
+          { vibratoHz: 6.8, vibratoDepth: 4.5, breathLevel: 0.08, pan },
         );
         break;
       case 2:
-        // Happy greeting "Prr-méo~!" (28 Hz rolled trill into bright meow)
+        // Plush greeting "Prr-méo~" (soft 26 Hz trill into warm meow)
         this.synthesizeMeowSyllable(
           t,
-          0.36 + level * 0.07,
+          0.39 + level * 0.06,
           level,
-          [460, 740 + level * 40, 575],
+          [365, 530 + level * 30, 415],
           0.52,
-          [640, 1260, 820],
-          [1580, 2320, 1650],
+          [580, 920, 640],
+          [1350, 1720, 1280],
           {
-            trillHz: 28,
+            trillHz: 26,
             trillEndFrac: 0.42,
-            vibratoHz: 10,
-            vibratoDepth: 7,
-            breathLevel: 0.16,
+            vibratoHz: 7.5,
+            vibratoDepth: 5,
+            breathLevel: 0.095,
             pan,
           },
         );
         break;
       case 3:
-        // Tiny baby kitten "Mép!" squeak
+        // Tiny soft baby "Mew~"
         this.synthesizeMeowSyllable(
           t,
-          0.17 + level * 0.04,
+          0.2 + level * 0.04,
           level,
-          [760, 1010 + level * 55, 875],
+          [515, 635 + level * 30, 535],
           0.38,
-          [1020, 1520, 1180],
-          [2650, 2850, 2240],
-          { vibratoHz: 11, vibratoDepth: 6, breathLevel: 0.16, gainScale: 0.92, pan },
+          [760, 1020, 820],
+          [1820, 1900, 1550],
+          { vibratoHz: 7.8, vibratoDepth: 4.5, breathLevel: 0.09, gainScale: 0.86, pan },
         );
         break;
       case 4:
-        // Bouncy double "Méo méo!" (short peppy + warmer follow-up)
+        // Gentle double "Méo méo~"
         this.synthesizeMeowSyllable(
           t,
-          0.135,
+          0.145,
           level,
-          [620, 790, 680],
+          [455, 565, 480],
           0.42,
-          [860, 1340, 920],
-          [2380, 2150, 1780],
-          { vibratoHz: 9.5, vibratoDepth: 6, gainScale: 0.88, pan: pan - 0.08 },
+          [680, 960, 720],
+          [1700, 1580, 1340],
+          { vibratoHz: 7.2, vibratoDepth: 4.5, gainScale: 0.85, pan: pan - 0.08 },
         );
         this.synthesizeMeowSyllable(
-          t + 0.195,
-          0.25 + level * 0.06,
+          t + 0.21,
+          0.26 + level * 0.06,
           level,
-          [560, 745 + level * 40, 505],
+          [410, 530 + level * 28, 370],
           0.36,
-          [800, 1290, 660],
-          [2420, 1920, 1300],
-          { vibratoHz: 8.6, vibratoDepth: 9, pan: pan + 0.08 },
+          [640, 920, 540],
+          [1680, 1480, 1100],
+          { vibratoHz: 6.5, vibratoDepth: 6, pan: pan + 0.08 },
         );
         break;
       case 5:
       default:
-        // Dramatic expressive "Meoooow~"
+        // Soft sleepy long "Meoooow~"
         this.synthesizeMeowSyllable(
           t,
-          0.48 + level * 0.14,
+          0.5 + level * 0.1,
           level,
-          [515, 765 + level * 55, 465],
-          0.32,
-          [760, 1380, 620],
-          [2520, 1860, 1180],
-          { vibratoHz: 6.8, vibratoDepth: 12.5, breathLevel: 0.17, pan },
+          [395, 565 + level * 35, 355],
+          0.34,
+          [640, 980, 520],
+          [1760, 1460, 1060],
+          { vibratoHz: 5.8, vibratoDepth: 7.5, breathLevel: 0.095, pan },
         );
         break;
     }
