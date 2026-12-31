@@ -126,6 +126,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [friendOnline, setFriendOnline] = useState(false);
+  const [sameSlotConflict, setSameSlotConflict] = useState(false);
 
   const [selectedKind, setSelectedKind] = useState<KnockKind>("knock");
   const [muted, setMuted] = useState(false);
@@ -550,14 +551,57 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           const list = payload?.members as RoomMember[] | undefined;
           if (Array.isArray(list)) setMembers(list);
         })
+        .on("broadcast", { event: "member_joined" }, ({ payload }) => {
+          const slot = payload?.slot as MemberSlot | undefined;
+          const nickname = typeof payload?.nickname === "string" ? payload.nickname.trim() : "";
+          if (!slot || !nickname || slot === mySlot) return;
+          setMembers((prev) => {
+            const exists = prev.some((m) => m.slot === slot);
+            if (exists) {
+              return prev.map((m) => (m.slot === slot ? { ...m, nickname } : m));
+            }
+            return [...prev, { slot, nickname, updatedAt: new Date().toISOString() }].sort(
+              (a, b) => a.slot - b.slot,
+            );
+          });
+          showToast(`${nickname} vừa vào phòng nè!`);
+        })
         .on("presence", { event: "sync" }, () => {
           const state = channel.presenceState();
-          const otherKey = `slot-${mySlot === 1 ? 2 : 1}`;
-          setFriendOnline(Boolean(state[otherKey] && state[otherKey].length > 0));
+          const myKey = `slot-${mySlot}`;
+          const otherSlot: MemberSlot = mySlot === 1 ? 2 : 1;
+          const otherKey = `slot-${otherSlot}`;
+          const myEntries = state[myKey] || [];
+          const otherEntries = state[otherKey] || [];
+
+          setSameSlotConflict(myEntries.length > 1);
+          setFriendOnline(otherEntries.length > 0);
+
+          const otherMeta = otherEntries[0] as { nickname?: unknown } | undefined;
+          const otherName =
+            typeof otherMeta?.nickname === "string" ? otherMeta.nickname.trim() : "";
+          if (otherName) {
+            setMembers((prev) => {
+              const existing = prev.find((m) => m.slot === otherSlot);
+              if (existing && existing.nickname === otherName) return prev;
+              const next = prev.filter((m) => m.slot !== otherSlot);
+              next.push({
+                slot: otherSlot,
+                nickname: otherName,
+                updatedAt: new Date().toISOString(),
+              });
+              return next.sort((a, b) => a.slot - b.slot);
+            });
+          }
         })
         .subscribe(async (status) => {
           if (status === "SUBSCRIBED") {
             await channel.track({ slot: mySlot, nickname: myName });
+            await channel.send({
+              type: "broadcast",
+              event: "member_joined",
+              payload: { slot: mySlot, nickname: myName },
+            });
           }
         });
 
@@ -584,16 +628,58 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           setFriendOnline(true);
         } else if (msg?.type === "member_updated" && Array.isArray(msg.members)) {
           setMembers(msg.members);
+        } else if (msg?.type === "member_joined" && msg.slot !== mySlot && msg.nickname) {
+          const slot = msg.slot as MemberSlot;
+          const nickname = String(msg.nickname).trim();
+          setMembers((prev) => {
+            const next = prev.filter((m) => m.slot !== slot);
+            next.push({ slot, nickname, updatedAt: new Date().toISOString() });
+            return next.sort((a, b) => a.slot - b.slot);
+          });
+          showToast(`${nickname} vừa vào phòng nè!`);
         }
       };
       bc.postMessage({ type: "ping", slot: mySlot, name: myName });
+      bc.postMessage({ type: "member_joined", slot: mySlot, nickname: myName });
       localBroadcastRef.current = bc;
       return () => {
         bc.close();
         localBroadcastRef.current = null;
       };
     }
-  }, [handleIncomingCatInteract, mode, myName, mySlot, roomCode, triggerIncomingKnock]);
+  }, [handleIncomingCatInteract, mode, myName, mySlot, roomCode, showToast, triggerIncomingKnock]);
+
+  // Foreground catch-up sync when returning to the app tab on phone/laptop
+  useEffect(() => {
+    if (!mySlot) return;
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as RoomStatePayload;
+        if (Array.isArray(data.members) && data.members.length > 0) {
+          setMembers(data.members);
+        }
+        const incomingUnseen = data.recentKnocks.filter(
+          (k) => k.senderSlot !== mySlot && !seenKnockIdsRef.current.has(k.id),
+        );
+        if (incomingUnseen.length > 0) {
+          const newest = incomingUnseen[0];
+          data.recentKnocks.forEach((k) => {
+            if (k.id !== newest.id) seenKnockIdsRef.current.add(k.id);
+          });
+          triggerIncomingKnock(newest, false);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [mySlot, roomCode, triggerIncomingKnock]);
 
   const handleSaveIdentity = async (slot: MemberSlot, nickname: string) => {
     const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
@@ -628,6 +714,13 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       payload: { members: data.members },
     });
     localBroadcastRef.current?.postMessage({ type: "member_updated", members: data.members });
+  };
+
+  const handleSwitchSlot = async (nextSlot: MemberSlot) => {
+    setInvitedSlot(nextSlot);
+    setSameSlotConflict(false);
+    await handleSaveIdentity(nextSlot, myName || `Bạn ${nextSlot}`);
+    showToast(`Đã chuyển sang Ghế ${nextSlot}!`);
   };
 
   // Immediate Bongo-Cat paw-slap when user taps the giant Boop Button
@@ -870,6 +963,24 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           </div>
         )}
 
+        {!loading && !showOnboarding && sameSlotConflict && mySlot !== null && (
+          <div
+            data-cat-obstacle
+            className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--oil-tangerine)]/45 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0"
+          >
+            <span className="min-w-0 leading-snug">
+              Đang có 2 máy/tab ngồi chung <strong>Ghế {mySlot}</strong>!
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSwitchSlot(mySlot === 1 ? 2 : 1)}
+              className="font-sketch shrink-0 rounded-[9px] border-[1.8px] border-[var(--ink)] bg-[var(--paper)] px-2.5 py-1 text-[0.72rem] font-bold text-[var(--ink)] cursor-pointer shadow-[2px_2px_0_var(--ink)]"
+            >
+              Đổi sang Ghế {mySlot === 1 ? 2 : 1}
+            </button>
+          </div>
+        )}
+
         {!loading &&
           !showOnboarding &&
           pushSupported &&
@@ -1016,6 +1127,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         isIosSafariNeedsInstall={isIosSafariNeedsInstall}
         vapidConfigured={Boolean(vapidPublicKey)}
         onSaveName={(name) => handleSaveIdentity(mySlot || 1, name)}
+        onSwitchSlot={handleSwitchSlot}
         onTogglePush={handleTogglePush}
         keySfxEnabled={keySfxEnabled}
         onToggleKeySfx={toggleKeySfx}

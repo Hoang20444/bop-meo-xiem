@@ -18,6 +18,7 @@ interface SettingsDialogProps {
   isIosSafariNeedsInstall: boolean;
   vapidConfigured: boolean;
   onSaveName: (name: string) => Promise<void>;
+  onSwitchSlot: (nextSlot: MemberSlot) => Promise<void>;
   onTogglePush: () => Promise<void>;
   keySfxEnabled: boolean;
   onToggleKeySfx: () => void;
@@ -36,6 +37,7 @@ export function SettingsDialog({
   isIosSafariNeedsInstall,
   vapidConfigured,
   onSaveName,
+  onSwitchSlot,
   onTogglePush,
   keySfxEnabled,
   onToggleKeySfx,
@@ -44,6 +46,7 @@ export function SettingsDialog({
   const [nameInput, setNameInput] = useState(myName);
   const [copied, setCopied] = useState(false);
   const [savingName, setSavingName] = useState(false);
+  const [switchingSlot, setSwitchingSlot] = useState(false);
 
   useEffect(() => {
     setNameInput(myName);
@@ -62,7 +65,12 @@ export function SettingsDialog({
   const inviteSlot: MemberSlot = mySlot === 1 ? 2 : 1;
 
   const handleCopyLink = async () => {
-    const url = `${window.location.origin}/r/${roomCode}?join=${inviteSlot}`;
+    const configuredBase = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
+    const baseOrigin =
+      configuredBase && configuredBase.startsWith("https://")
+        ? configuredBase
+        : window.location.origin;
+    const url = `${baseOrigin}/r/${roomCode}?join=${inviteSlot}`;
     try {
       await navigator.clipboard.writeText(url);
       soundEngine.unlock();
@@ -72,6 +80,15 @@ export function SettingsDialog({
     } catch {
       // Fallback prompt if clipboard API blocked
       window.prompt("Sao chép link mời bạn ấy vào phòng:", url);
+    }
+  };
+
+  const handleSwitchSeat = async () => {
+    setSwitchingSlot(true);
+    try {
+      await onSwitchSlot(inviteSlot);
+    } finally {
+      setSwitchingSlot(false);
     }
   };
 
@@ -137,12 +154,22 @@ export function SettingsDialog({
 
           {/* 2) Edit nickname */}
           <form onSubmit={handleNameSubmit} className="flex flex-col gap-1.5">
-            <label
-              htmlFor="settings-name-input"
-              className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]"
-            >
-              Biệt danh của bạn (Ghế {mySlot})
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="settings-name-input"
+                className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]"
+              >
+                Biệt danh của bạn (Ghế {mySlot})
+              </label>
+              <button
+                type="button"
+                disabled={switchingSlot}
+                onClick={handleSwitchSeat}
+                className="font-sketch rounded-full border-[1.8px] border-[var(--ink)] bg-[var(--butter-pastel)]/75 px-2.5 py-0.5 text-[0.7rem] font-bold text-[var(--ink)] cursor-pointer disabled:opacity-60"
+              >
+                {switchingSlot ? "Đang đổi…" : `Đổi sang Ghế ${inviteSlot}`}
+              </button>
+            </div>
             <div className="flex gap-2">
               <input
                 id="settings-name-input"

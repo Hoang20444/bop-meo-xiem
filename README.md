@@ -1,4 +1,4 @@
-# Bộp! — Cốc Cốc Bạn Thân
+# Bộp! — Cốc Cốc
 
 Ứng dụng PWA tối giản phong cách **Sổ Phác Thảo Indie Zine (bút sáp ấm & giấy kem)** để hai người bạn thân gửi những tiếng gõ vui tai cho nhau cùng **bé mèo vẽ tay 360°** sống động ngay trên trình duyệt — **không cần tải app phụ, không cần đăng ký tài khoản rườm rà**.
 
