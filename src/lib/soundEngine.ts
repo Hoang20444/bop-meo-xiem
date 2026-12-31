@@ -948,74 +948,143 @@ class SketchbookSoundEngine {
     });
   }
 
-  /** Authentic cozy 25 Hz kitten purr modulated by a slow 0.85 Hz breathing swell */
+  /** Realistic 2-phase (inhale -> exhale) kitten purr with vocal formants & gentle "mrrr~" */
   public playPurr(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.canSpawnVoice() || !this.pinkNoiseBuffer) return;
-    this.duckMusic(700);
+    this.duckMusic(1450);
     const t = ctx.currentTime;
-    const dur = 0.72;
+    const dur = 1.48;
+    const rateScale = 0.96 + Math.random() * 0.08;
     this.trackVoice(dur + 0.08);
 
-    // 25 Hz sub-rumble triangle + warm pink noise
-    const rumble = ctx.createOscillator();
-    rumble.type = "triangle";
-    rumble.frequency.value = 25;
-    const rumbleGain = ctx.createGain();
-    rumbleGain.gain.value = 0.18;
+    const scheduleRate = (param: AudioParam) => {
+      param.setValueAtTime(26.5 * rateScale, t);
+      param.linearRampToValueAtTime(28.0 * rateScale, t + 0.56);
+      param.linearRampToValueAtTime(24.5 * rateScale, t + 0.68);
+      param.linearRampToValueAtTime(22.0 * rateScale, t + dur);
+    };
 
+    // Shared 2-phase rattle LFO (keeps breath noise & murmur locked to glottal pulse)
+    const rattleLfo = ctx.createOscillator();
+    rattleLfo.type = "sine";
+    scheduleRate(rattleLfo.frequency);
+
+    // Master 2-phase breath envelope (inhale -> turnaround dip -> exhale -> fade)
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.78, t + 0.34);
+    env.gain.linearRampToValueAtTime(0.22, t + 0.64);
+    env.gain.linearRampToValueAtTime(0.9, t + 0.96);
+    env.gain.linearRampToValueAtTime(0.58, t + 1.24);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    // Layer A: Glottal vocal-cord pulse -> soft LP -> chest & throat formants
+    const glottal = ctx.createOscillator();
+    glottal.type = "sawtooth";
+    scheduleRate(glottal.frequency);
+
+    const glottalLp = ctx.createBiquadFilter();
+    glottalLp.type = "lowpass";
+    glottalLp.frequency.value = 1150;
+    glottalLp.Q.value = 0.7;
+
+    const chestFormant = ctx.createBiquadFilter();
+    chestFormant.type = "bandpass";
+    chestFormant.Q.value = 2.6;
+    chestFormant.frequency.setValueAtTime(240, t);
+    chestFormant.frequency.linearRampToValueAtTime(285, t + 0.45);
+    chestFormant.frequency.linearRampToValueAtTime(255, t + 0.85);
+    chestFormant.frequency.linearRampToValueAtTime(205, t + dur);
+    const chestGain = ctx.createGain();
+    chestGain.gain.value = 0.62;
+
+    const throatFormant = ctx.createBiquadFilter();
+    throatFormant.type = "bandpass";
+    throatFormant.Q.value = 3.2;
+    throatFormant.frequency.setValueAtTime(560, t);
+    throatFormant.frequency.linearRampToValueAtTime(680, t + 0.45);
+    throatFormant.frequency.linearRampToValueAtTime(590, t + 0.85);
+    throatFormant.frequency.linearRampToValueAtTime(460, t + dur);
+    const throatGain = ctx.createGain();
+    throatGain.gain.value = 0.34;
+
+    glottal.connect(glottalLp);
+    glottalLp.connect(chestFormant);
+    chestFormant.connect(chestGain);
+    chestGain.connect(env);
+    glottalLp.connect(throatFormant);
+    throatFormant.connect(throatGain);
+    throatGain.connect(env);
+
+    // Layer B: Synchronous breathy pink-noise air rattle
     const noise = ctx.createBufferSource();
     noise.buffer = this.pinkNoiseBuffer;
     noise.loop = true;
 
-    const lp = ctx.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.value = 185;
-    lp.Q.value = 2.2;
+    const noiseBp = ctx.createBiquadFilter();
+    noiseBp.type = "bandpass";
+    noiseBp.frequency.value = 480;
+    noiseBp.Q.value = 1.35;
 
-    const modGain = ctx.createGain();
-    modGain.gain.value = 0.34;
+    const noiseLp = ctx.createBiquadFilter();
+    noiseLp.type = "lowpass";
+    noiseLp.frequency.value = 1450;
 
-    // 25 Hz purr rough rattle AM
-    const rattleLfo = ctx.createOscillator();
-    const rattleDepth = ctx.createGain();
-    rattleLfo.frequency.value = 25;
-    rattleDepth.gain.value = 0.22;
-    rattleLfo.connect(rattleDepth);
-    rattleDepth.connect(modGain.gain);
-
-    // Slow 0.85 Hz breathing cycle swell
-    const breathGain = ctx.createGain();
-    breathGain.gain.value = 0.55;
-    const breathLfo = ctx.createOscillator();
+    const breathMod = ctx.createGain();
+    breathMod.gain.value = 0.5;
     const breathDepth = ctx.createGain();
-    breathLfo.frequency.value = 0.85;
-    breathDepth.gain.value = 0.35;
-    breathLfo.connect(breathDepth);
-    breathDepth.connect(breathGain.gain);
+    breathDepth.gain.value = 0.42;
+    rattleLfo.connect(breathDepth);
+    breathDepth.connect(breathMod.gain);
 
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.95, t + 0.09);
-    env.gain.setValueAtTime(0.88, t + dur * 0.65);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const breathLevel = ctx.createGain();
+    breathLevel.gain.value = 0.42;
 
-    rumble.connect(rumbleGain);
-    rumbleGain.connect(modGain);
-    noise.connect(lp);
-    lp.connect(modGain);
-    modGain.connect(breathGain);
-    breathGain.connect(env);
-    this.connectOutput(env, 0.06);
+    noise.connect(noiseBp);
+    noiseBp.connect(noiseLp);
+    noiseLp.connect(breathMod);
+    breathMod.connect(breathLevel);
+    breathLevel.connect(env);
+
+    // Layer C: Whisper-soft happy kitten "mrrr~" inhale murmur
+    const murmur = ctx.createOscillator();
+    murmur.type = "triangle";
+    murmur.frequency.setValueAtTime(this.humanize(310, 18), t + 0.06);
+    murmur.frequency.linearRampToValueAtTime(this.humanize(415, 18), t + 0.24);
+    murmur.frequency.linearRampToValueAtTime(this.humanize(360, 18), t + 0.48);
+
+    const murmurBp = ctx.createBiquadFilter();
+    murmurBp.type = "bandpass";
+    murmurBp.frequency.value = 640;
+    murmurBp.Q.value = 2.0;
+
+    const murmurGain = ctx.createGain();
+    murmurGain.gain.setValueAtTime(0.0001, t);
+    murmurGain.gain.setValueAtTime(0.0001, t + 0.06);
+    murmurGain.gain.linearRampToValueAtTime(0.055, t + 0.18);
+    murmurGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+
+    const murmurDepth = ctx.createGain();
+    murmurDepth.gain.value = 0.032;
+    rattleLfo.connect(murmurDepth);
+    murmurDepth.connect(murmurGain.gain);
+
+    murmur.connect(murmurBp);
+    murmurBp.connect(murmurGain);
+    murmurGain.connect(env);
+
+    this.connectOutput(env, 0.1);
 
     rattleLfo.start(t);
-    breathLfo.start(t);
-    rumble.start(t);
+    glottal.start(t);
     noise.start(t);
+    murmur.start(t + 0.05);
+
     rattleLfo.stop(t + dur + 0.04);
-    breathLfo.stop(t + dur + 0.04);
-    rumble.stop(t + dur + 0.04);
+    glottal.stop(t + dur + 0.04);
     noise.stop(t + dur + 0.04);
+    murmur.stop(t + 0.52);
   }
 
   /** Adorable happy kitten "prrp!" chirp-trill (rising 480 -> 1060 Hz with 28 Hz trill) */
