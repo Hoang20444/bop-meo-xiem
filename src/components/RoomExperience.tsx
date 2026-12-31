@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  buildCatInteractCopy,
   KNOCK_KIND_MAP,
+  type CatInteractAction,
+  type CatInteractEvent,
   type KnockEvent,
   type KnockKind,
   type MemberSlot,
@@ -108,6 +111,7 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
 
 export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const identityKey = `bop-identity-${roomCode}`;
+  const sessionIdentityKey = `bop-session-identity-${roomCode}`;
   const localLogKey = `bop-local-log-${roomCode}`;
 
   const [loading, setLoading] = useState(true);
@@ -118,6 +122,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
 
   const [mySlot, setMySlot] = useState<MemberSlot | null>(null);
   const [myName, setMyName] = useState("");
+  const [invitedSlot, setInvitedSlot] = useState<MemberSlot | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [friendOnline, setFriendOnline] = useState(false);
@@ -147,9 +152,13 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [pushStatusText, setPushStatusText] = useState<string | null>(null);
   const [isIosSafariNeedsInstall, setIsIosSafariNeedsInstall] = useState(false);
   const [showIosBanner, setShowIosBanner] = useState(false);
+  const [dismissedPushBanner, setDismissedPushBanner] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const seenKnockIdsRef = useRef<Set<string>>(new Set());
+  const seenInteractIdsRef = useRef<Set<string>>(new Set());
+  const lastInteractBroadcastAtRef = useRef<Record<string, number>>({});
+  const lastInteractPushAtRef = useRef(0);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowser>>["channel"]> | null>(null);
   const localBroadcastRef = useRef<BroadcastChannel | null>(null);
 
@@ -281,6 +290,84 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     [localLogKey, showBubble],
   );
 
+  // Incoming shared cat interaction (pet, poke, pickup, drop)
+  const handleIncomingCatInteract = useCallback(
+    (ev: CatInteractEvent) => {
+      if (!ev || ev.senderSlot === mySlot) return;
+      if (seenInteractIdsRef.current.has(ev.id)) return;
+      seenInteractIdsRef.current.add(ev.id);
+
+      const copy = buildCatInteractCopy(ev.senderName, ev.action);
+      const token = Date.now() + Math.random();
+      switch (ev.action) {
+        case "pet":
+          soundEngine.playPurr();
+          setCatSignal({ token, kind: "shy" });
+          break;
+        case "poke_belly":
+          soundEngine.playChirp();
+          setCatSignal({ token, kind: "happy" });
+          break;
+        case "poke_tail":
+          soundEngine.playGrumpy();
+          setCatSignal({ token, kind: "angry" });
+          break;
+        case "pickup":
+          soundEngine.playPickup();
+          setCatSignal({ token, kind: "surprised" });
+          break;
+        case "drop":
+          soundEngine.playDropLand(false);
+          setCatSignal({ token, kind: "happy" });
+          break;
+        case "drop_dizzy":
+          soundEngine.playDropLand(true);
+          setCatSignal({ token, kind: "surprised" });
+          break;
+      }
+      showBubble(copy.bubbleText, "#6D5244", `từ ${ev.senderName}`, "action", 3200);
+    },
+    [mySlot, showBubble],
+  );
+
+  // Emit local cat interaction to partner (Realtime + rate-limited Web Push when offline)
+  const emitCatInteraction = useCallback(
+    (action: CatInteractAction) => {
+      if (!mySlot || !myName) return;
+      const now = Date.now();
+      const lastSent = lastInteractBroadcastAtRef.current[action] || 0;
+      if (now - lastSent < 1200) return;
+      lastInteractBroadcastAtRef.current[action] = now;
+
+      const event: CatInteractEvent = {
+        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+        roomCode,
+        senderSlot: mySlot,
+        senderName: myName,
+        action,
+        createdAt: new Date(now).toISOString(),
+      };
+      seenInteractIdsRef.current.add(event.id);
+
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "cat_interact",
+        payload: event,
+      });
+      localBroadcastRef.current?.postMessage({ type: "cat_interact", event });
+
+      if (!friendOnline && mode === "supabase" && now - lastInteractPushAtRef.current >= 20000) {
+        lastInteractPushAtRef.current = now;
+        fetch("/api/interact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomCode, senderSlot: mySlot, action }),
+        }).catch(() => {});
+      }
+    },
+    [friendOnline, mode, myName, mySlot, roomCode],
+  );
+
   // Initial load: room state + saved identity + SW + push check + iOS detect
   useEffect(() => {
     setMuted(soundEngine.isMuted());
@@ -358,21 +445,55 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         initialKnocks.forEach((k) => seenKnockIdsRef.current.add(k.id));
         setRecentKnocks(initialKnocks.slice(0, 3));
 
-        try {
-          const saved = window.localStorage.getItem(identityKey);
-          if (saved) {
-            const parsed = JSON.parse(saved) as { slot: MemberSlot; nickname: string };
-            setMySlot(parsed.slot);
-            setMyName(parsed.nickname);
+        const readSaved = (storage: Storage | undefined, key: string) => {
+          try {
+            const raw = storage?.getItem(key);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw) as { slot?: unknown; nickname?: unknown };
+            if ((parsed.slot === 1 || parsed.slot === 2) && typeof parsed.nickname === "string" && parsed.nickname.trim()) {
+              return { slot: parsed.slot as MemberSlot, nickname: parsed.nickname };
+            }
+          } catch {
+            // ignore
+          }
+          return null;
+        };
+
+        const params = new URLSearchParams(window.location.search);
+        const joinRaw = Number(params.get("join"));
+        const inviteSlot: MemberSlot | null = joinRaw === 1 || joinRaw === 2 ? joinRaw : null;
+        setInvitedSlot(inviteSlot);
+
+        const sessionId = readSaved(window.sessionStorage, sessionIdentityKey);
+        const localId = readSaved(window.localStorage, identityKey);
+
+        if (inviteSlot) {
+          const matched =
+            sessionId?.slot === inviteSlot
+              ? sessionId
+              : localId?.slot === inviteSlot
+                ? localId
+                : null;
+          if (matched) {
+            setMySlot(matched.slot);
+            setMyName(matched.nickname);
+            setShowOnboarding(false);
+          } else {
+            setMySlot(null);
+            setMyName("");
+            setShowOnboarding(true);
+          }
+        } else {
+          const picked = sessionId || localId;
+          if (picked) {
+            setMySlot(picked.slot);
+            setMyName(picked.nickname);
             setShowOnboarding(false);
           } else {
             setShowOnboarding(true);
           }
-        } catch {
-          setShowOnboarding(true);
         }
 
-        const params = new URLSearchParams(window.location.search);
         const replayId = params.get("replay");
         if (replayId) {
           const target = initialKnocks.find((k) => k.id === replayId);
@@ -390,7 +511,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     return () => {
       cancelled = true;
     };
-  }, [identityKey, localLogKey, roomCode, showToast]);
+  }, [identityKey, localLogKey, roomCode, sessionIdentityKey, showToast]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -404,7 +525,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [recentKnocks, triggerIncomingKnock]);
 
-  // Realtime sync: Supabase Broadcast + Presence OR Demo BroadcastChannel
+  // Realtime sync: Supabase Broadcast + Presence
   useEffect(() => {
     if (!mySlot || !myName) return;
 
@@ -421,6 +542,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         .on("broadcast", { event: "knock" }, ({ payload }) => {
           const knock = payload as KnockEvent;
           if (knock && knock.senderSlot !== mySlot) triggerIncomingKnock(knock, false);
+        })
+        .on("broadcast", { event: "cat_interact" }, ({ payload }) => {
+          handleIncomingCatInteract(payload as CatInteractEvent);
         })
         .on("broadcast", { event: "member_updated" }, ({ payload }) => {
           const list = payload?.members as RoomMember[] | undefined;
@@ -444,13 +568,15 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       };
     }
 
-    // Realtime sync: Supabase Broadcast + Presence OR local BroadcastChannel
+    // Local BroadcastChannel fallback
     if (typeof BroadcastChannel !== "undefined") {
       const bc = new BroadcastChannel(`bop-local-${roomCode}`);
       bc.onmessage = (event) => {
         const msg = event.data;
         if (msg?.type === "knock" && msg.knock?.senderSlot !== mySlot) {
           triggerIncomingKnock(msg.knock as KnockEvent, false);
+        } else if (msg?.type === "cat_interact" && msg.event) {
+          handleIncomingCatInteract(msg.event as CatInteractEvent);
         } else if (msg?.type === "ping" && msg.slot !== mySlot) {
           setFriendOnline(true);
           bc.postMessage({ type: "pong", slot: mySlot, name: myName });
@@ -467,7 +593,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         localBroadcastRef.current = null;
       };
     }
-  }, [mode, myName, mySlot, roomCode, triggerIncomingKnock]);
+  }, [handleIncomingCatInteract, mode, myName, mySlot, roomCode, triggerIncomingKnock]);
 
   const handleSaveIdentity = async (slot: MemberSlot, nickname: string) => {
     const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
@@ -483,7 +609,12 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     setShowOnboarding(false);
 
     try {
-      window.localStorage.setItem(identityKey, JSON.stringify({ slot, nickname }));
+      window.sessionStorage.setItem(sessionIdentityKey, JSON.stringify({ slot, nickname }));
+      const rawLocal = window.localStorage.getItem(identityKey);
+      const localSlot = rawLocal ? (JSON.parse(rawLocal) as { slot?: number }).slot : undefined;
+      if (!invitedSlot || !localSlot || localSlot === slot) {
+        window.localStorage.setItem(identityKey, JSON.stringify({ slot, nickname }));
+      }
     } catch {
       // ignore
     }
@@ -651,8 +782,12 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     }
   };
 
-  const suggestedSlot: MemberSlot =
-    members.some((m) => m.slot === 1) && !members.some((m) => m.slot === 2) ? 2 : 1;
+  const hasSlot1 = members.some((m) => m.slot === 1);
+  const hasSlot2 = members.some((m) => m.slot === 2);
+  const lockedSlot: MemberSlot | null =
+    invitedSlot ??
+    (hasSlot1 && !hasSlot2 ? 2 : hasSlot2 && !hasSlot1 ? 1 : null);
+  const suggestedSlot: MemberSlot = lockedSlot ?? 1;
 
   return (
     <>
@@ -735,6 +870,41 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           </div>
         )}
 
+        {!loading &&
+          !showOnboarding &&
+          pushSupported &&
+          Boolean(vapidPublicKey) &&
+          !pushSubscribed &&
+          !isIosSafariNeedsInstall &&
+          !dismissedPushBanner && (
+            <div
+              data-cat-obstacle
+              className="relative z-10 mt-1.5 flex items-center justify-between gap-2 rounded-[13px] border-2 border-[var(--ink)] bg-[var(--meadow-marker)]/45 px-3 py-1.5 text-[0.74rem] font-medium text-[var(--ink)] shrink-0"
+            >
+              <span className="min-w-0 leading-snug">
+                Bật chuông để nhận thông báo khi <strong>{friendName}</strong> cốc cốc hoặc chơi với mèo!
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleTogglePush}
+                  className="font-sketch rounded-[9px] border-[1.8px] border-[var(--ink)] bg-[var(--paper)] px-2.5 py-1 text-[0.72rem] font-bold text-[var(--ink)] cursor-pointer shadow-[2px_2px_0_var(--ink)] disabled:opacity-60"
+                >
+                  {pushBusy ? "…" : "Bật ngay"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedPushBanner(true)}
+                  aria-label="Ẩn lời nhắc bật chuông"
+                  className="font-sketch font-bold text-sm px-1 py-0.5 bg-transparent border-0 cursor-pointer text-[var(--ink)]"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
+
         {/* Center Stage: Home Perch Placeholder + Giant Button (Cat roams full viewport!) */}
         <section
           aria-label="Khu vực tương tác chính"
@@ -800,6 +970,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
               const pool = WHISPER_BY_EVENT[ev];
               const line = pool[Math.floor(Math.random() * pool.length)];
               showBubble(line, "#6D5244", undefined, "action", 3000);
+              emitCatInteraction(ev);
               return;
             }
             if (Math.random() < 0.65 || ev === "peek" || ev === "sleep") {
@@ -808,12 +979,14 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           }}
           onPet={() => {
             showBubble("rừ rừ~", "#E38666");
+            emitCatInteraction("pet");
           }}
           onFunnyPoke={(zone) => {
             showBubble(
               zone === "tail" ? "hứ! đuôi đó!" : "nhột quá~",
               "#5A4337",
             );
+            emitCatInteraction(zone === "tail" ? "poke_tail" : "poke_belly");
           }}
         />
       )}
@@ -823,6 +996,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         members={members}
         initialSlot={suggestedSlot}
         initialName={myName}
+        lockedSlot={lockedSlot}
         onSave={handleSaveIdentity}
       />
 

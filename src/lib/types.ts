@@ -1,5 +1,13 @@
 export type KnockKind = "knock" | "meow" | "pat" | "bell";
 
+export type CatInteractAction =
+  | "pet"
+  | "poke_belly"
+  | "poke_tail"
+  | "pickup"
+  | "drop"
+  | "drop_dizzy";
+
 export type MemberSlot = 1 | 2;
 
 export type CatMood =
@@ -26,6 +34,15 @@ export interface KnockEvent {
   kind: KnockKind;
   intensity: number; // 0..1
   rhythmMs: number[]; // relative tap offsets in ms, starting with 0
+  createdAt: string;
+}
+
+export interface CatInteractEvent {
+  id: string;
+  roomCode: string;
+  senderSlot: MemberSlot;
+  senderName: string;
+  action: CatInteractAction;
   createdAt: string;
 }
 
@@ -93,6 +110,61 @@ export const KNOCK_KIND_MAP: Record<KnockKind, KnockKindMeta> = Object.fromEntri
 
 export function isValidKnockKind(value: unknown): value is KnockKind {
   return value === "knock" || value === "meow" || value === "pat" || value === "bell";
+}
+
+export function isValidCatInteractAction(value: unknown): value is CatInteractAction {
+  return (
+    value === "pet" ||
+    value === "poke_belly" ||
+    value === "poke_tail" ||
+    value === "pickup" ||
+    value === "drop" ||
+    value === "drop_dizzy"
+  );
+}
+
+export function buildCatInteractCopy(
+  senderName: string,
+  action: CatInteractAction,
+): { title: string; body: string; bubbleText: string } {
+  switch (action) {
+    case "pet":
+      return {
+        title: "Rừ rừ~",
+        body: `${senderName} đang vuốt đầu bé mèo nè.`,
+        bubbleText: "rừ rừ~ sướng ghê",
+      };
+    case "poke_belly":
+      return {
+        title: "Nhột quá!",
+        body: `${senderName} vừa chọc bụng làm bé mèo xoay 360°!`,
+        bubbleText: "á nhột bụng!!",
+      };
+    case "poke_tail":
+      return {
+        title: "Hứ!",
+        body: `${senderName} vừa lén chọc đuôi bé mèo đó.`,
+        bubbleText: "hứ! ai chạm đuôi?",
+      };
+    case "pickup":
+      return {
+        title: "Á á bay lên rồi!",
+        body: `${senderName} vừa nhấc bổng bé mèo đi dạo màn hình!`,
+        bubbleText: "á á bay lên rồi!",
+      };
+    case "drop":
+      return {
+        title: "Bịch!",
+        body: `${senderName} vừa thả bé mèo xuống êm ru.`,
+        bubbleText: "bịch! êm ghê~",
+      };
+    case "drop_dizzy":
+      return {
+        title: "Quay mòng mòng @.@",
+        body: `${senderName} vừa lắc bé mèo chóng mặt luôn rồi!`,
+        bubbleText: "chóng mặt quá @.@",
+      };
+  }
 }
 
 export function isValidSlot(value: unknown): value is MemberSlot {

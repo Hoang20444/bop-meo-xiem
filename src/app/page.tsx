@@ -210,7 +210,7 @@ export default function HomePage() {
               )}
             </form>
           )}
-        </div>
+          6        </div>
       </main>
     </>
   );

@@ -59,8 +59,10 @@ export function SettingsDialog({
     }
   }, [open]);
 
+  const inviteSlot: MemberSlot = mySlot === 1 ? 2 : 1;
+
   const handleCopyLink = async () => {
-    const url = `${window.location.origin}/r/${roomCode}`;
+    const url = `${window.location.origin}/r/${roomCode}?join=${inviteSlot}`;
     try {
       await navigator.clipboard.writeText(url);
       soundEngine.unlock();
@@ -69,7 +71,7 @@ export function SettingsDialog({
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       // Fallback prompt if clipboard API blocked
-      window.prompt("Sao chép link phòng này gửi bạn ấy:", url);
+      window.prompt("Sao chép link mời bạn ấy vào phòng:", url);
     }
   };
 
@@ -118,10 +120,10 @@ export function SettingsDialog({
           {/* 1) Share link */}
           <div className="rounded-[15px] border-2 border-[var(--ink)] bg-[var(--paper-warm)] p-3">
             <p className="font-sketch text-[0.86rem] font-bold text-[var(--ink)]">
-              Link phòng bí mật của 2 đứa
+              Link mời bạn vào Ghế {inviteSlot}
             </p>
             <p className="mt-0.5 text-[0.76rem] text-[var(--ink-soft)] break-all">
-              /r/{roomCode}
+              /r/{roomCode}?join={inviteSlot}
             </p>
             <button
               type="button"
@@ -129,7 +131,7 @@ export function SettingsDialog({
               className="font-sketch sketch-card-btn mt-2.5 w-full rounded-[13px] bg-[var(--butter-pastel)] py-2 text-[0.9rem] font-bold text-[var(--ink)]"
               style={{ boxShadow: "3px 3px 0 var(--ink)" }}
             >
-              {copied ? "Đã chép link rồi!" : "Chép link gửi bạn ấy"}
+              {copied ? "Đã chép link rồi!" : `Chép link mời Ghế ${inviteSlot}`}
             </button>
           </div>
 

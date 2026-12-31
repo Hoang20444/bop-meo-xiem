@@ -59,3 +59,12 @@ alter table public.rooms enable row level security;
 alter table public.room_members enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.knocks enable row level security;
+
+-- Explicitly grant server-side access to service_role (keeps anon/authenticated locked out)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table
+  public.rooms,
+  public.room_members,
+  public.push_subscriptions,
+  public.knocks
+to service_role;

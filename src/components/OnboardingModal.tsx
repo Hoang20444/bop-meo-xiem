@@ -9,6 +9,7 @@ interface OnboardingModalProps {
   members: RoomMember[];
   initialSlot: MemberSlot;
   initialName: string;
+  lockedSlot?: MemberSlot | null;
   onSave: (slot: MemberSlot, nickname: string) => Promise<void>;
 }
 
@@ -17,17 +18,22 @@ export function OnboardingModal({
   members,
   initialSlot,
   initialName,
+  lockedSlot = null,
   onSave,
 }: OnboardingModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [slot, setSlot] = useState<MemberSlot>(initialSlot);
+  const [slot, setSlot] = useState<MemberSlot>(lockedSlot ?? initialSlot);
+  const [allowSlotChange, setAllowSlotChange] = useState(false);
   const [nickname, setNickname] = useState(initialName);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSlot(initialSlot);
-  }, [initialSlot]);
+    if (open) {
+      setSlot(lockedSlot ?? initialSlot);
+      setAllowSlotChange(false);
+    }
+  }, [initialSlot, lockedSlot, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -41,6 +47,8 @@ export function OnboardingModal({
 
   const member1 = members.find((m) => m.slot === 1);
   const member2 = members.find((m) => m.slot === 2);
+  const isLocked = lockedSlot !== null && !allowSlotChange;
+  const otherMember = lockedSlot === 1 ? member2 : lockedSlot === 2 ? member1 : undefined;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +92,26 @@ export function OnboardingModal({
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3.5">
+          {isLocked && (
+            <div className="flex flex-col items-center gap-1 rounded-[14px] border-2 border-[var(--ink)] bg-[var(--butter-pastel)]/75 px-3 py-2 text-center">
+              <span className="font-sketch text-[0.9rem] font-bold text-[var(--ink)]">
+                Bạn đang vào Ghế {lockedSlot}
+                {otherMember ? ` cùng ${otherMember.nickname}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playToggle(false);
+                  setAllowSlotChange(true);
+                }}
+                className="cursor-pointer border-0 bg-transparent p-0 text-[0.74rem] font-medium text-[var(--cocoa-point)] underline underline-offset-2"
+              >
+                Muốn chọn lại ghế khác?
+              </button>
+            </div>
+          )}
+
           <div>
             <span className="font-sketch block text-[0.86rem] font-bold text-[var(--ink)] mb-1.5">
               Bạn ngồi ghế nào?
@@ -91,13 +119,14 @@ export function OnboardingModal({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={isLocked && lockedSlot !== 1}
                 onClick={() => {
                   soundEngine.unlock();
                   soundEngine.playToggle(true);
                   setSlot(1);
                 }}
                 aria-pressed={slot === 1}
-                className={`sketch-card-btn rounded-[15px_12px_14px_16px] px-3 py-2 text-left text-[0.85rem] ${slot === 1
+                className={`sketch-card-btn rounded-[15px_12px_14px_16px] px-3 py-2 text-left text-[0.85rem] disabled:opacity-45 disabled:cursor-not-allowed ${slot === 1
                   ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
                   : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
                   }`}
@@ -113,13 +142,14 @@ export function OnboardingModal({
 
               <button
                 type="button"
+                disabled={isLocked && lockedSlot !== 2}
                 onClick={() => {
                   soundEngine.unlock();
                   soundEngine.playToggle(true);
                   setSlot(2);
                 }}
                 aria-pressed={slot === 2}
-                className={`sketch-card-btn rounded-[13px_16px_12px_15px] px-3 py-2 text-left text-[0.85rem] ${slot === 2
+                className={`sketch-card-btn rounded-[13px_16px_12px_15px] px-3 py-2 text-left text-[0.85rem] disabled:opacity-45 disabled:cursor-not-allowed ${slot === 2
                   ? "bg-[var(--butter-pastel)] text-[var(--ink)]"
                   : "bg-[var(--paper-warm)] text-[var(--ink-soft)]"
                   }`}
