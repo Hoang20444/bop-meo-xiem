@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   buildCatInteractCopy,
+  computeMessageBubbleDurationMs,
+  detectMessageMood,
   KNOCK_KIND_MAP,
   type CatInteractAction,
   type CatInteractEvent,
+  type ChatMessage,
   type KnockEvent,
   type KnockKind,
   type MemberSlot,
@@ -24,10 +27,10 @@ import {
 } from "./CanvasBongoCat";
 import { BoopButton } from "./BoopButton";
 import { KindSelector } from "./KindSelector";
-import { MiniKnockLog } from "./MiniKnockLog";
+import { ChatHistoryDrawer } from "./ChatHistoryDrawer";
 import { OnboardingModal } from "./OnboardingModal";
 import { SettingsDialog } from "./SettingsDialog";
-import { GearIcon, SoundIcon, TinyCatEars } from "./HandIcons";
+import { ChatHistoryIcon, GearIcon, SoundIcon, TinyCatEars } from "./HandIcons";
 
 interface RoomExperienceProps {
   roomCode: string;
@@ -118,6 +121,16 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [mode, setMode] = useState<"supabase" | "local">("supabase");
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [recentKnocks, setRecentKnocks] = useState<KnockEvent[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyKnocks, setHistoryKnocks] = useState<KnockEvent[]>([]);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [tableMissing, setTableMissing] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [draft, setDraft] = useState("");
+  const [sendingMessage, setSendingMessage] = useState(false);
+  const [partnerTyping, setPartnerTyping] = useState(false);
   const [vapidPublicKey, setVapidPublicKey] = useState<string | null>(null);
 
   const [mySlot, setMySlot] = useState<MemberSlot | null>(null);
@@ -138,13 +151,20 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [isCharging, setIsCharging] = useState(false);
   const [bubble, setBubble] = useState<CatSpeechBubble | null>(null);
   const bubbleTimerRef = useRef<number | null>(null);
-  const bubblePriorityRef = useRef<"none" | "action" | "whisper">("none");
+  const bubblePriorityRef = useRef<"none" | "action" | "whisper" | "message">("none");
   const tipQueueRef = useRef<string[]>([]);
   const tipsSeededRef = useRef(false);
   const recentWhispersRef = useRef<string[]>([]);
   const lastWhisperAtRef = useRef(0);
   const pawToggleRef = useRef<"left" | "right">("left");
+  const typingPawRef = useRef<"left" | "right">("left");
   const perchRef = useRef<HTMLDivElement | null>(null);
+  const messageQueueRef = useRef<ChatMessage[]>([]);
+  const showingMsgBubbleRef = useRef(false);
+  const showHistoryRef = useRef(false);
+  const partnerTypingTimerRef = useRef<number | null>(null);
+  const lastTypingSentRef = useRef(0);
+  showHistoryRef.current = showHistory;
 
   // Push states
   const [pushSupported, setPushSupported] = useState(false);
@@ -157,6 +177,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
   const [toast, setToast] = useState<string | null>(null);
 
   const seenKnockIdsRef = useRef<Set<string>>(new Set());
+  const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const seenInteractIdsRef = useRef<Set<string>>(new Set());
   const lastInteractBroadcastAtRef = useRef<Record<string, number>>({});
   const lastInteractPushAtRef = useRef(0);
@@ -178,9 +199,13 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       text: string,
       accentHex?: string,
       subtext?: string,
-      priority: "action" | "whisper" = "action",
+      priority: "action" | "whisper" | "message" = "action",
       durationMs?: number,
+      queueCount?: number,
     ) => {
+      if (bubblePriorityRef.current === "message" && priority !== "message") {
+        return;
+      }
       if (priority === "whisper" && bubblePriorityRef.current === "action") {
         return;
       }
@@ -188,7 +213,13 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         window.clearTimeout(bubbleTimerRef.current);
       }
       bubblePriorityRef.current = priority;
-      setBubble({ text, accentHex, subtext, id: Date.now() + Math.random() });
+      setBubble({
+        text,
+        accentHex,
+        subtext,
+        queueCount,
+        id: Date.now() + Math.random(),
+      });
       const ttl = durationMs ?? (priority === "whisper" ? 5400 : 3000);
       bubbleTimerRef.current = window.setTimeout(() => {
         setBubble(null);
@@ -199,10 +230,75 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     [],
   );
 
+  const displayNextMessageBubble = useCallback(() => {
+    const next = messageQueueRef.current.shift();
+    if (!next) {
+      showingMsgBubbleRef.current = false;
+      bubblePriorityRef.current = "none";
+      setBubble(null);
+      return;
+    }
+    showingMsgBubbleRef.current = true;
+    const meta = KNOCK_KIND_MAP[next.kind];
+    const ttl = computeMessageBubbleDurationMs(next.content);
+    const mood = detectMessageMood(next.content);
+
+    soundEngine.playKind(next.kind, 0.48);
+    setCatSignal({
+      token: Date.now() + Math.random(),
+      kind: mood,
+      intensity: 0.55,
+    });
+
+    if (bubbleTimerRef.current !== null) {
+      window.clearTimeout(bubbleTimerRef.current);
+    }
+    bubblePriorityRef.current = "message";
+    setBubble({
+      text: next.content,
+      accentHex: meta.accentHex === "#F8DE88" ? "#6D5244" : "#5A4337",
+      subtext: `· ${next.senderName}`,
+      queueCount: messageQueueRef.current.length,
+      id: Date.now() + Math.random(),
+    });
+    bubbleTimerRef.current = window.setTimeout(() => {
+      displayNextMessageBubble();
+    }, ttl);
+  }, []);
+
+  const enqueueMessageBubble = useCallback(
+    (msg: ChatMessage) => {
+      messageQueueRef.current.push(msg);
+      if (!showingMsgBubbleRef.current) {
+        displayNextMessageBubble();
+      } else {
+        setBubble((cur) =>
+          cur ? { ...cur, queueCount: messageQueueRef.current.length } : cur,
+        );
+      }
+    },
+    [displayNextMessageBubble],
+  );
+
+  const handleBubbleClick = useCallback(() => {
+    if (showingMsgBubbleRef.current && messageQueueRef.current.length > 0) {
+      if (bubbleTimerRef.current !== null) {
+        window.clearTimeout(bubbleTimerRef.current);
+        bubbleTimerRef.current = null;
+      }
+      displayNextMessageBubble();
+      return;
+    }
+    soundEngine.unlock();
+    soundEngine.playPaperFlip(true);
+    setUnreadCount(0);
+    setShowHistory(true);
+  }, [displayNextMessageBubble]);
+
   // Pick a fresh natural tip (first few whispers) or context-aware "vô tri" line
   const sayWhisper = useCallback(
     (ev: CatBehaviorEvent | "idle") => {
-      if (showOnboarding || showSettings) return;
+      if (showOnboarding || showSettings || showHistory || showingMsgBubbleRef.current) return;
       const now = Date.now();
       if (now - lastWhisperAtRef.current < 16000) return;
 
@@ -226,7 +322,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       lastWhisperAtRef.current = now;
       showBubble(line, "#6D5244", undefined, "whisper", line.length > 26 ? 6200 : 5200);
     },
-    [friendOnline, showBubble, showOnboarding, showSettings],
+    [friendOnline, showBubble, showHistory, showOnboarding, showSettings],
   );
 
   // Seed friendly onboarding tips inside the cat's speech bubble (once room opens)
@@ -269,6 +365,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           }
           return next;
         });
+        setHistoryKnocks((prev) => [knock, ...prev.filter((k) => k.id !== knock.id)]);
       }
 
       const meta = KNOCK_KIND_MAP[knock.kind];
@@ -290,6 +387,41 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     },
     [localLogKey, showBubble],
   );
+
+  // Incoming direct chat message delivered onto the cat's speech bubble
+  const handleIncomingChatMessage = useCallback(
+    (msg: ChatMessage) => {
+      if (!msg || !msg.id) return;
+      if (seenMsgIdsRef.current.has(msg.id)) return;
+      seenMsgIdsRef.current.add(msg.id);
+
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [msg, ...prev];
+      });
+
+      if (msg.senderSlot !== mySlot) {
+        setPartnerTyping(false);
+        if (partnerTypingTimerRef.current !== null) {
+          window.clearTimeout(partnerTypingTimerRef.current);
+          partnerTypingTimerRef.current = null;
+        }
+        if (!showHistoryRef.current) {
+          setUnreadCount((c) => c + 1);
+        }
+        enqueueMessageBubble(msg);
+      }
+    },
+    [enqueueMessageBubble, mySlot],
+  );
+
+  const handleIncomingChatDelete = useCallback((messageId: string) => {
+    if (!messageId) return;
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    messageQueueRef.current = messageQueueRef.current.filter(
+      (m) => m.id !== messageId,
+    );
+  }, []);
 
   // Incoming shared cat interaction (pet, poke, pickup, drop)
   const handleIncomingCatInteract = useCallback(
@@ -423,11 +555,14 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) throw new Error("Failed");
-        const data = (await res.json()) as RoomStatePayload;
+        const [roomRes, msgRes] = await Promise.all([
+          fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, { cache: "no-store" }),
+          fetch(`/api/messages?roomCode=${encodeURIComponent(roomCode)}&limit=40`, {
+            cache: "no-store",
+          }).catch(() => null),
+        ]);
+        if (!roomRes.ok) throw new Error("Failed");
+        const data = (await roomRes.json()) as RoomStatePayload;
         if (cancelled) return;
 
         setMode(data.mode);
@@ -445,6 +580,28 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         }
         initialKnocks.forEach((k) => seenKnockIdsRef.current.add(k.id));
         setRecentKnocks(initialKnocks.slice(0, 3));
+
+        let loadedMessages: ChatMessage[] = [];
+        if (msgRes && msgRes.ok) {
+          const hist = (await msgRes.json()) as {
+            messages?: ChatMessage[];
+            knocks?: KnockEvent[];
+            hasMore?: boolean;
+            tableMissing?: boolean;
+          };
+          if (!cancelled) {
+            loadedMessages = Array.isArray(hist.messages) ? hist.messages : [];
+            loadedMessages.forEach((m) => seenMsgIdsRef.current.add(m.id));
+            setMessages(loadedMessages);
+            setHasMoreHistory(Boolean(hist.hasMore));
+            setTableMissing(Boolean(hist.tableMissing));
+            const histKnocks = Array.isArray(hist.knocks) ? hist.knocks : initialKnocks;
+            histKnocks.forEach((k) => seenKnockIdsRef.current.add(k.id));
+            setHistoryKnocks(histKnocks);
+          }
+        } else {
+          setHistoryKnocks(initialKnocks);
+        }
 
         const readSaved = (storage: Storage | undefined, key: string) => {
           try {
@@ -502,6 +659,13 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
             showToast(`Có tín hiệu từ ${target.senderName} — chạm để nghe!`);
           }
         }
+        const msgId = params.get("msg");
+        if (msgId) {
+          const targetMsg = loadedMessages.find((m) => m.id === msgId);
+          if (targetMsg) {
+            window.setTimeout(() => enqueueMessageBubble(targetMsg), 450);
+          }
+        }
       } catch {
         showToast("Chưa tải được sổ phòng — kiểm tra mạng nhé!");
       } finally {
@@ -512,7 +676,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     return () => {
       cancelled = true;
     };
-  }, [identityKey, localLogKey, roomCode, sessionIdentityKey, showToast]);
+  }, [enqueueMessageBubble, identityKey, localLogKey, roomCode, sessionIdentityKey, showToast]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -520,11 +684,14 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
       if (event.data?.type === "REPLAY_KNOCK" && event.data?.knockId) {
         const found = recentKnocks.find((k) => k.id === event.data.knockId);
         if (found) triggerIncomingKnock(found, true);
+      } else if (event.data?.type === "SHOW_MESSAGE" && event.data?.messageId) {
+        const foundMsg = messages.find((m) => m.id === event.data.messageId);
+        if (foundMsg) enqueueMessageBubble(foundMsg);
       }
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [recentKnocks, triggerIncomingKnock]);
+  }, [enqueueMessageBubble, messages, recentKnocks, triggerIncomingKnock]);
 
   // Realtime sync: Supabase Broadcast + Presence
   useEffect(() => {
@@ -546,6 +713,25 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         })
         .on("broadcast", { event: "cat_interact" }, ({ payload }) => {
           handleIncomingCatInteract(payload as CatInteractEvent);
+        })
+        .on("broadcast", { event: "chat_message" }, ({ payload }) => {
+          handleIncomingChatMessage(payload as ChatMessage);
+        })
+        .on("broadcast", { event: "chat_delete" }, ({ payload }) => {
+          if (typeof payload?.id === "string") handleIncomingChatDelete(payload.id);
+        })
+        .on("broadcast", { event: "typing" }, ({ payload }) => {
+          if (payload?.senderSlot === mySlot) return;
+          setPartnerTyping(Boolean(payload?.isTyping));
+          if (partnerTypingTimerRef.current !== null) {
+            window.clearTimeout(partnerTypingTimerRef.current);
+          }
+          if (payload?.isTyping) {
+            partnerTypingTimerRef.current = window.setTimeout(() => {
+              setPartnerTyping(false);
+              partnerTypingTimerRef.current = null;
+            }, 3200);
+          }
         })
         .on("broadcast", { event: "member_updated" }, ({ payload }) => {
           const list = payload?.members as RoomMember[] | undefined;
@@ -621,6 +807,21 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           triggerIncomingKnock(msg.knock as KnockEvent, false);
         } else if (msg?.type === "cat_interact" && msg.event) {
           handleIncomingCatInteract(msg.event as CatInteractEvent);
+        } else if (msg?.type === "chat_message" && msg.message) {
+          handleIncomingChatMessage(msg.message as ChatMessage);
+        } else if (msg?.type === "chat_delete" && typeof msg.id === "string") {
+          handleIncomingChatDelete(msg.id);
+        } else if (msg?.type === "typing" && msg.senderSlot !== mySlot) {
+          setPartnerTyping(Boolean(msg.isTyping));
+          if (partnerTypingTimerRef.current !== null) {
+            window.clearTimeout(partnerTypingTimerRef.current);
+          }
+          if (msg.isTyping) {
+            partnerTypingTimerRef.current = window.setTimeout(() => {
+              setPartnerTyping(false);
+              partnerTypingTimerRef.current = null;
+            }, 3200);
+          }
         } else if (msg?.type === "ping" && msg.slot !== mySlot) {
           setFriendOnline(true);
           bc.postMessage({ type: "pong", slot: mySlot, name: myName });
@@ -647,7 +848,17 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
         localBroadcastRef.current = null;
       };
     }
-  }, [handleIncomingCatInteract, mode, myName, mySlot, roomCode, showToast, triggerIncomingKnock]);
+  }, [
+    handleIncomingCatInteract,
+    handleIncomingChatDelete,
+    handleIncomingChatMessage,
+    mode,
+    myName,
+    mySlot,
+    roomCode,
+    showToast,
+    triggerIncomingKnock,
+  ]);
 
   // Foreground catch-up sync when returning to the app tab on phone/laptop
   useEffect(() => {
@@ -655,23 +866,58 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     const onVisible = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as RoomStatePayload;
-        if (Array.isArray(data.members) && data.members.length > 0) {
-          setMembers(data.members);
+        const [roomRes, msgRes] = await Promise.all([
+          fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, { cache: "no-store" }),
+          fetch(`/api/messages?roomCode=${encodeURIComponent(roomCode)}&limit=40`, {
+            cache: "no-store",
+          }).catch(() => null),
+        ]);
+        if (roomRes.ok) {
+          const data = (await roomRes.json()) as RoomStatePayload;
+          if (Array.isArray(data.members) && data.members.length > 0) {
+            setMembers(data.members);
+          }
+          const incomingUnseen = data.recentKnocks.filter(
+            (k) => k.senderSlot !== mySlot && !seenKnockIdsRef.current.has(k.id),
+          );
+          if (incomingUnseen.length > 0) {
+            const newest = incomingUnseen[0];
+            data.recentKnocks.forEach((k) => {
+              if (k.id !== newest.id) seenKnockIdsRef.current.add(k.id);
+            });
+            triggerIncomingKnock(newest, false);
+          }
         }
-        const incomingUnseen = data.recentKnocks.filter(
-          (k) => k.senderSlot !== mySlot && !seenKnockIdsRef.current.has(k.id),
-        );
-        if (incomingUnseen.length > 0) {
-          const newest = incomingUnseen[0];
-          data.recentKnocks.forEach((k) => {
-            if (k.id !== newest.id) seenKnockIdsRef.current.add(k.id);
-          });
-          triggerIncomingKnock(newest, false);
+        if (msgRes && msgRes.ok) {
+          const hist = (await msgRes.json()) as {
+            messages?: ChatMessage[];
+            knocks?: KnockEvent[];
+            tableMissing?: boolean;
+          };
+          if (hist.tableMissing) setTableMissing(true);
+          if (Array.isArray(hist.knocks)) {
+            setHistoryKnocks(hist.knocks);
+          }
+          if (Array.isArray(hist.messages)) {
+            const unseenPartner = hist.messages
+              .filter((m) => m.senderSlot !== mySlot && !seenMsgIdsRef.current.has(m.id))
+              .reverse();
+            hist.messages.forEach((m) => seenMsgIdsRef.current.add(m.id));
+            setMessages((prev) => {
+              const map = new Map<string, ChatMessage>();
+              [...hist.messages!, ...prev].forEach((m) => map.set(m.id, m));
+              return Array.from(map.values()).sort(
+                (a, b) =>
+                  new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+              );
+            });
+            if (unseenPartner.length > 0) {
+              if (!showHistoryRef.current) {
+                setUnreadCount((c) => c + unseenPartner.length);
+              }
+              unseenPartner.slice(-3).forEach((m) => enqueueMessageBubble(m));
+            }
+          }
         }
       } catch {
         // ignore transient network errors
@@ -679,7 +925,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [mySlot, roomCode, triggerIncomingKnock]);
+  }, [enqueueMessageBubble, mySlot, roomCode, triggerIncomingKnock]);
 
   const handleSaveIdentity = async (slot: MemberSlot, nickname: string) => {
     const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
@@ -790,6 +1036,7 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           }
           return next;
         });
+        setHistoryKnocks((prev) => [knock, ...prev.filter((k) => k.id !== knock.id)]);
 
         channelRef.current?.send({
           type: "broadcast",
@@ -803,6 +1050,167 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
     },
     [localLogKey, mySlot, roomCode, selectedKind, showToast],
   );
+
+  const emitTyping = useCallback(
+    (isTyping: boolean) => {
+      if (!mySlot) return;
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "typing",
+        payload: { senderSlot: mySlot, isTyping },
+      });
+      localBroadcastRef.current?.postMessage({
+        type: "typing",
+        senderSlot: mySlot,
+        isTyping,
+      });
+    },
+    [mySlot],
+  );
+
+  const handleDraftChange = useCallback(
+    (nextVal: string) => {
+      const prevLen = draft.length;
+      setDraft(nextVal);
+      if (nextVal.length !== prevLen) {
+        const side = typingPawRef.current;
+        typingPawRef.current = side === "left" ? "right" : "left";
+        setCatSignal({
+          token: Date.now() + Math.random(),
+          kind: side === "left" ? "come_home_type_left" : "come_home_type_right",
+        });
+      }
+      const now = Date.now();
+      if (nextVal.trim().length > 0 && now - lastTypingSentRef.current >= 1800) {
+        lastTypingSentRef.current = now;
+        emitTyping(true);
+      } else if (nextVal.trim().length === 0) {
+        emitTyping(false);
+      }
+    },
+    [draft.length, emitTyping],
+  );
+
+  const handleSendMessage = useCallback(async () => {
+    const content = draft.trim();
+    if (!content || !mySlot || sendingMessage) return;
+
+    setSendingMessage(true);
+    emitTyping(false);
+    const meta = KNOCK_KIND_MAP[selectedKind];
+
+    try {
+      const res = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode,
+          senderSlot: mySlot,
+          content,
+          kind: selectedKind,
+        }),
+      });
+      const data = (await res.json()) as {
+        message?: ChatMessage;
+        error?: string;
+        tableMissing?: boolean;
+      };
+      if (!res.ok || !data.message) {
+        if (data.tableMissing) setTableMissing(true);
+        showToast(data.error || "Chưa gửi được tin nhắn — thử lại nhé!");
+        return;
+      }
+
+      const sent = data.message;
+      seenMsgIdsRef.current.add(sent.id);
+      setMessages((prev) => [sent, ...prev.filter((m) => m.id !== sent.id)]);
+      setDraft("");
+      soundEngine.unlock();
+      soundEngine.playKind(selectedKind, 0.42);
+      setCatSignal({
+        token: Date.now() + Math.random(),
+        kind: "send_message",
+      });
+      showBubble(`đã gửi cho ${friendName}!`, meta.accentHex, undefined, "action", 2200);
+
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "chat_message",
+        payload: sent,
+      });
+      localBroadcastRef.current?.postMessage({ type: "chat_message", message: sent });
+    } catch {
+      showToast("Chưa gửi được tin nhắn — kiểm tra mạng nhé!");
+    } finally {
+      setSendingMessage(false);
+    }
+  }, [draft, emitTyping, friendName, mySlot, roomCode, selectedKind, sendingMessage, showBubble, showToast]);
+
+  const handleDeleteMessage = useCallback(
+    async (messageId: string) => {
+      if (!mySlot) return;
+      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      channelRef.current?.send({
+        type: "broadcast",
+        event: "chat_delete",
+        payload: { id: messageId },
+      });
+      localBroadcastRef.current?.postMessage({ type: "chat_delete", id: messageId });
+      try {
+        await fetch("/api/messages", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomCode, messageId, senderSlot: mySlot }),
+        });
+      } catch {
+        showToast("Chưa thu hồi được trên máy chủ.");
+      }
+    },
+    [mySlot, roomCode, showToast],
+  );
+
+  const handleLoadMoreHistory = useCallback(async () => {
+    if (loadingHistory || messages.length === 0) return;
+    setLoadingHistory(true);
+    try {
+      const oldest = messages[messages.length - 1]?.createdAt;
+      const res = await fetch(
+        `/api/messages?roomCode=${encodeURIComponent(roomCode)}&limit=40&before=${encodeURIComponent(oldest)}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) return;
+      const hist = (await res.json()) as {
+        messages?: ChatMessage[];
+        knocks?: KnockEvent[];
+        hasMore?: boolean;
+      };
+      if (Array.isArray(hist.messages)) {
+        hist.messages.forEach((m) => seenMsgIdsRef.current.add(m.id));
+        setMessages((prev) => {
+          const map = new Map<string, ChatMessage>();
+          [...prev, ...hist.messages!].forEach((m) => map.set(m.id, m));
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+          );
+        });
+      }
+      if (Array.isArray(hist.knocks)) {
+        hist.knocks.forEach((k) => seenKnockIdsRef.current.add(k.id));
+        setHistoryKnocks((prev) => {
+          const map = new Map<string, KnockEvent>();
+          [...prev, ...hist.knocks!].forEach((k) => map.set(k.id, k));
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+          );
+        });
+      }
+      setHasMoreHistory(Boolean(hist.hasMore));
+    } catch {
+      showToast("Chưa tải thêm được tin cũ.");
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [loadingHistory, messages, roomCode, showToast]);
 
   const handleTogglePush = async () => {
     if (!pushSupported || !mySlot || !vapidPublicKey) return;
@@ -914,14 +1322,36 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
                     className="inline-block w-2 h-2 rounded-full bg-[var(--ink-soft)]/50 shrink-0"
                   />
                 )}
-                <span className="truncate max-w-[125px]">
-                  {friendOnline ? `${friendName} đang mở` : friendName}
+                <span className="truncate max-w-[132px]">
+                  {partnerTyping
+                    ? `${friendName} đang gõ…`
+                    : friendOnline
+                      ? `${friendName} đang mở`
+                      : friendName}
                 </span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playPaperFlip(true);
+                setUnreadCount(0);
+                setShowHistory(true);
+              }}
+              aria-label="Mở sổ lịch sử trò chuyện"
+              className="sketch-icon-btn w-10 h-10"
+            >
+              <ChatHistoryIcon className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-[var(--ink)] bg-[var(--oil-tangerine)] px-1 font-sketch text-[0.66rem] font-extrabold leading-none text-[var(--ink)]">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={toggleMute}
@@ -1035,6 +1465,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
                 <BoopButton
                   kind={selectedKind}
                   disabled={showOnboarding}
+                  hasDraftText={Boolean(draft.trim())}
+                  sendingMessage={sendingMessage}
+                  onSendMessage={handleSendMessage}
                   onLocalTap={handleLocalTap}
                   onChargeChange={handleChargeChange}
                   onCommitKnock={handleCommitKnock}
@@ -1046,14 +1479,39 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
 
         <footer data-cat-obstacle className="relative z-10 flex flex-col gap-2 shrink-0 w-full">
           <KindSelector selected={selectedKind} onSelect={setSelectedKind} />
-          <MiniKnockLog
-            knocks={recentKnocks}
-            mySlot={mySlot}
-            onReplay={(k) => {
-              soundEngine.unlock();
-              triggerIncomingKnock(k, true);
-            }}
-          />
+          <div className="relative flex w-full items-center">
+            <input
+              type="text"
+              maxLength={280}
+              value={draft}
+              disabled={showOnboarding}
+              onChange={(e) => handleDraftChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (draft.trim() && !sendingMessage) handleSendMessage();
+                }
+              }}
+              placeholder={`Nhắn gì đó cho ${friendName}…`}
+              aria-label="Ô nhập tin nhắn gửi qua bé mèo"
+              className="w-full rounded-[15px_17px_14px_16px] border-[2.4px] border-[var(--ink)] bg-[#FFFCF5] py-2.5 pl-3.5 pr-9 text-[0.9rem] font-medium text-[var(--ink)] placeholder:text-[var(--ink-soft)]/75 shadow-[2px_3px_0_var(--ink)] focus-visible:outline-offset-2 disabled:opacity-60"
+            />
+            {draft.length > 0 && (
+              <button
+                type="button"
+                aria-label="Xóa chữ đang nhập"
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playButtonClick(false);
+                  setDraft("");
+                  emitTyping(false);
+                }}
+                className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent font-sketch text-lg font-bold leading-none text-[var(--ink-soft)] cursor-pointer hover:text-[var(--ink)]"
+              >
+                ×
+              </button>
+            )}
+          </div>
         </footer>
 
         {toast && (
@@ -1075,7 +1533,9 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           chargeProgress={chargeProgress}
           isCharging={isCharging}
           bubble={bubble}
-          keyboardEnabled={!showOnboarding && !showSettings}
+          keyboardEnabled={!showOnboarding && !showSettings && !showHistory}
+          isPartnerTyping={partnerTyping}
+          onBubbleClick={handleBubbleClick}
           onBehaviorEvent={(ev) => {
             if (ev === "pickup" || ev === "drop" || ev === "drop_dizzy") {
               const pool = WHISPER_BY_EVENT[ev];
@@ -1101,6 +1561,32 @@ export function RoomExperience({ roomCode }: RoomExperienceProps) {
           }}
         />
       )}
+
+      <ChatHistoryDrawer
+        open={showHistory}
+        onClose={() => {
+          soundEngine.playPaperFlip(false);
+          setShowHistory(false);
+        }}
+        messages={messages}
+        knocks={historyKnocks}
+        mySlot={mySlot}
+        friendName={friendName}
+        hasMore={hasMoreHistory}
+        loadingHistory={loadingHistory}
+        tableMissing={tableMissing}
+        onLoadMore={handleLoadMoreHistory}
+        onReplayKnock={(k) => {
+          soundEngine.unlock();
+          triggerIncomingKnock(k, true);
+        }}
+        onDeleteMessage={handleDeleteMessage}
+        draft={draft}
+        onDraftChange={handleDraftChange}
+        onSendMessage={handleSendMessage}
+        sendingMessage={sendingMessage}
+        selectedKind={selectedKind}
+      />
 
       <OnboardingModal
         open={!loading && showOnboarding}

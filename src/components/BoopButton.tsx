@@ -8,6 +8,9 @@ import { useBoilFilter } from "./SketchFilters";
 interface BoopButtonProps {
   kind: KnockKind;
   disabled?: boolean;
+  hasDraftText?: boolean;
+  sendingMessage?: boolean;
+  onSendMessage?: () => void;
   onLocalTap: (intensity: number, beatCount: number) => void;
   onChargeChange: (progress: number, charging: boolean) => void;
   onCommitKnock: (intensity: number, rhythmMs: number[]) => void;
@@ -28,6 +31,9 @@ const MAX_BEATS = 6;
 export function BoopButton({
   kind,
   disabled = false,
+  hasDraftText = false,
+  sendingMessage = false,
+  onSendMessage,
   onLocalTap,
   onChargeChange,
   onCommitKnock,
@@ -92,6 +98,12 @@ export function BoopButton({
 
   const handlePressStart = () => {
     if (disabled) return;
+    if (hasDraftText) {
+      soundEngine.unlock();
+      soundEngine.playButtonClick(true);
+      setPressed(true);
+      return;
+    }
     soundEngine.unlock();
     soundEngine.playButtonClick(true);
     setPressed(true);
@@ -129,6 +141,15 @@ export function BoopButton({
   };
 
   const handlePressEnd = () => {
+    if (hasDraftText) {
+      if (!pressed) return;
+      setPressed(false);
+      if (!sendingMessage) {
+        spawnRipple();
+        onSendMessage?.();
+      }
+      return;
+    }
     if (pointerDownAtRef.current === null) return;
     const elapsed = performance.now() - pointerDownAtRef.current;
     pointerDownAtRef.current = null;
@@ -252,8 +273,12 @@ export function BoopButton({
       {/* Hand-drawn button container with off-register oil-tangerine marker fill */}
       <button
         type="button"
-        disabled={disabled}
-        aria-label={`${meta.label} — chạm để gõ, bấm liên tiếp để gửi nhịp, hoặc nhấn giữ để nạp lực mạnh`}
+        disabled={disabled || sendingMessage}
+        aria-label={
+          hasDraftText
+            ? "Gửi tin nhắn qua bé mèo"
+            : `${meta.label} — chạm để gõ, bấm liên tiếp để gửi nhịp, hoặc nhấn giữ để nạp lực mạnh`
+        }
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           handlePressStart();
@@ -307,7 +332,7 @@ export function BoopButton({
           {/* Off-register oil pastel marker fill shifted slightly for human print feel */}
           <path
             d="M16 53 C16 23 37 12 140 12 C243 12 264 23 264 53 C264 81 243 92 140 92 C37 92 16 81 16 53 Z"
-            fill={charge > 0.15 ? "#F8DE88" : meta.accentHex}
+            fill={hasDraftText ? "#A7CD8E" : charge > 0.15 ? "#F8DE88" : meta.accentHex}
             transform="translate(3, 3.5)"
             opacity={pressed ? 0.96 : 0.9}
             style={{ mixBlendMode: "multiply" }}
@@ -337,20 +362,26 @@ export function BoopButton({
           <span
             className="text-[1.52rem] sm:text-[1.64rem] font-extrabold leading-[1.15] tracking-wide text-[var(--ink)]"
           >
-            {charge > 0.12
-              ? charge >= 0.95
-                ? "THẢ RA!"
-                : "ĐANG NẠP…"
-              : `${meta.label.toUpperCase()}!`}
+            {hasDraftText
+              ? sendingMessage
+                ? "ĐANG GỬI…"
+                : "GỬI TIN!"
+              : charge > 0.12
+                ? charge >= 0.95
+                  ? "THẢ RA!"
+                  : "ĐANG NẠP…"
+                : `${meta.label.toUpperCase()}!`}
           </span>
           <span
             className="mt-0.5 font-sans text-[0.7rem] sm:text-[0.73rem] font-semibold text-[var(--ink)] opacity-80 whitespace-nowrap"
           >
-            {comboCount > 1
-              ? `Nhịp ×${comboCount} — tiếp nào!`
-              : charge > 0.12
-                ? "Gõ siêu to luôn đó"
-                : "Chạm nhanh · Giữ nạp lực"}
+            {hasDraftText
+              ? `Bấm hoặc Enter · kèm ${meta.shortLabel}`
+              : comboCount > 1
+                ? `Nhịp ×${comboCount} — tiếp nào!`
+                : charge > 0.12
+                  ? "Gõ siêu to luôn đó"
+                  : "Chạm nhanh · Giữ nạp lực"}
           </span>
         </span>
       </button>

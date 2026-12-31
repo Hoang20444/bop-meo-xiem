@@ -107,6 +107,7 @@ export interface CatSpeechBubble {
   accentHex?: string;
   subtext?: string;
   id: number;
+  queueCount?: number;
 }
 
 export interface CatActionSignal {
@@ -115,6 +116,9 @@ export interface CatActionSignal {
     | "tap_left"
     | "tap_right"
     | "tap_both"
+    | "come_home_type_left"
+    | "come_home_type_right"
+    | "send_message"
     | "incoming"
     | "heart"
     | "happy"
@@ -195,6 +199,10 @@ interface CanvasBongoCatProps {
   perchRef?: RefObject<HTMLDivElement | null>;
   /** Lightweight notification when the cat enters a cute autonomous moment */
   onBehaviorEvent?: (event: CatBehaviorEvent) => void;
+  /** True while partner is actively typing a chat message */
+  isPartnerTyping?: boolean;
+  /** Optional click handler on the cat's speech bubble */
+  onBubbleClick?: () => void;
 }
 
 const DEG = Math.PI / 180;
@@ -354,6 +362,8 @@ export function CanvasBongoCat({
   fullScreen = false,
   perchRef,
   onBehaviorEvent,
+  isPartnerTyping = false,
+  onBubbleClick,
 }: CanvasBongoCatProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -372,11 +382,13 @@ export function CanvasBongoCat({
   const chargeRef = useRef(chargeProgress);
   const interactiveRef = useRef(keyboardEnabled);
   const behaviorEventRef = useRef(onBehaviorEvent);
+  const partnerTypingRef = useRef(isPartnerTyping);
 
   isChargingRef.current = isCharging;
   chargeRef.current = chargeProgress;
   interactiveRef.current = keyboardEnabled;
   behaviorEventRef.current = onBehaviorEvent;
+  partnerTypingRef.current = isPartnerTyping;
 
   const simRef = useRef({
     initializedPos: false,
@@ -900,6 +912,30 @@ export function CanvasBongoCat({
         break;
       case "tap_both":
         triggerPawSlap("both", false, signal.intensity ?? 0.8);
+        break;
+      case "come_home_type_left":
+      case "come_home_type_right": {
+        const side = signal.kind === "come_home_type_left" ? "left" : "right";
+        const distFromHome = Math.hypot(s.posX - s.homeX, s.posY - s.homeY);
+        if (distFromHome > 44) {
+          interruptToInteractive(now);
+          s.targetX = s.homeX;
+          s.targetY = s.homeY;
+          s.mode = "walk_to";
+          s.modeStartedAt = now;
+          s.escapingObstacle = true;
+          soundEngine.unlock();
+          soundEngine.playKeyThock(side);
+        } else {
+          triggerPawSlap(side, true, 0.36);
+        }
+        break;
+      }
+      case "send_message":
+        triggerPawSlap("both", false, 0.72);
+        setFace("face_laugh_open", 700);
+        spawnParticles("heart", 4, s.posX, s.posY - 90);
+        spawnParticles("star", 5, s.posX, s.posY - 82, "#F6D476");
         break;
       case "incoming": {
         interruptToInteractive(now);
@@ -1808,11 +1844,16 @@ export function CanvasBongoCat({
         const targetHeadTilt =
           now < s.postDropDizzyUntil && !s.dragging
             ? Math.sin(now * 0.016) * 9
-            : s.mode === "curious_tilt" || s.mode === "wave_hello" || s.mode === "drowsy"
-              ? s.headTiltTarget
-              : s.sleepSettle > 0.4
-                ? 6.5
-                : cursorTilt + s.headTiltTarget * 0.5;
+            : partnerTypingRef.current && s.mode === "idle" && !s.dragging
+              ? 9 + Math.sin(now * 0.005) * 2
+              : s.mode === "curious_tilt" || s.mode === "wave_hello" || s.mode === "drowsy"
+                ? s.headTiltTarget
+                : s.sleepSettle > 0.4
+                  ? 6.5
+                  : cursorTilt + s.headTiltTarget * 0.5;
+        if (partnerTypingRef.current && s.mode === "idle" && !s.dragging) {
+          s.yawTargetDeg = 0;
+        }
         s.headTilt = damp(s.headTilt, targetHeadTilt, 8.5, dt);
         s.headTiltTarget = damp(s.headTiltTarget, 0, 5.5, dt);
         s.headDropY = damp(
@@ -2470,21 +2511,37 @@ export function CanvasBongoCat({
         {bubble && (
           <div
             ref={bubbleWrapRef}
-            className="fixed left-0 top-0 z-30 pointer-events-none w-max max-w-[min(232px,calc(100vw-24px))] whitespace-normal"
+            onClick={onBubbleClick}
+            role={onBubbleClick ? "button" : undefined}
+            tabIndex={onBubbleClick ? 0 : undefined}
+            onKeyDown={
+              onBubbleClick
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onBubbleClick();
+                    }
+                  }
+                : undefined
+            }
+            aria-label={onBubbleClick ? "Xem tiếp hoặc mở lịch sử trò chuyện" : undefined}
+            className={`fixed left-0 top-0 z-30 w-max max-w-[min(248px,calc(100vw-24px))] whitespace-normal ${
+              onBubbleClick ? "pointer-events-auto cursor-pointer" : "pointer-events-none"
+            }`}
             style={{ willChange: "transform" }}
           >
             <div key={bubble.id} className="anim-bubble-in">
               <div
-                className="font-sketch relative rounded-[18px_22px_17px_21px] border-[2.4px] border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-center font-bold tracking-wide leading-snug"
+                className="font-sketch relative rounded-[18px_22px_17px_21px] border-[2.4px] border-[var(--ink)] bg-[var(--paper)] px-3.5 py-1.5 text-center font-bold tracking-wide leading-snug break-words"
                 style={{
                   boxShadow: "3px 3px 0 var(--ink)",
                   color: bubble.accentHex || "var(--ink)",
                   fontSize:
-                    bubble.text.length > 20
-                      ? "0.84rem"
-                      : bubble.text.length > 10
-                        ? "0.92rem"
-                        : "1.06rem",
+                    bubble.text.length > 26
+                      ? "0.82rem"
+                      : bubble.text.length > 12
+                        ? "0.9rem"
+                        : "1.04rem",
                 }}
               >
                 {bubble.text}
@@ -2493,6 +2550,11 @@ export function CanvasBongoCat({
                     {bubble.subtext}
                   </span>
                 )}
+                {bubble.queueCount && bubble.queueCount > 0 ? (
+                  <span className="ml-1.5 inline-flex items-center rounded-full border-[1.5px] border-[var(--ink)] bg-[var(--butter-pastel)] px-1.5 text-[0.66rem] font-extrabold text-[var(--ink)]">
+                    +{bubble.queueCount}
+                  </span>
+                ) : null}
                 <span
                   ref={bubbleTailRef}
                   aria-hidden="true"

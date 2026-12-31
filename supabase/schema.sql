@@ -47,9 +47,22 @@ create table if not exists public.knocks (
   created_at timestamptz not null default now()
 );
 
+-- 5) Direct chat messages displayed on the partner's cat speech bubble
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms(id) on delete cascade,
+  sender_slot smallint not null check (sender_slot in (1, 2)),
+  content text not null check (char_length(trim(content)) between 1 and 280),
+  kind text not null default 'knock' check (kind in ('knock', 'meow', 'pat', 'bell')),
+  created_at timestamptz not null default now()
+);
+
 -- Performance indexes
 create index if not exists idx_knocks_room_created
   on public.knocks (room_id, created_at desc);
+
+create index if not exists idx_messages_room_created
+  on public.messages (room_id, created_at desc);
 
 create index if not exists idx_push_subs_room_slot
   on public.push_subscriptions (room_id, member_slot);
@@ -59,6 +72,7 @@ alter table public.rooms enable row level security;
 alter table public.room_members enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.knocks enable row level security;
+alter table public.messages enable row level security;
 
 -- Explicitly grant server-side access to service_role (keeps anon/authenticated locked out)
 grant usage on schema public to service_role;
@@ -66,5 +80,6 @@ grant select, insert, update, delete on table
   public.rooms,
   public.room_members,
   public.push_subscriptions,
-  public.knocks
+  public.knocks,
+  public.messages
 to service_role;

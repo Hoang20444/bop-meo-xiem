@@ -28,9 +28,13 @@ self.addEventListener("push", (event) => {
   const body = notif.body || "Có một tiếng cốc cốc mới từ bạn thân!";
   const roomCode = payload.data?.roomCode || payload.roomCode || "";
   const knockId = payload.data?.knockId || payload.knockId || "";
-  const fallbackUrl = roomCode
-    ? `/r/${roomCode}${knockId ? `?replay=${encodeURIComponent(knockId)}` : ""}`
-    : "/";
+  const messageId = payload.data?.messageId || payload.messageId || "";
+  const query = knockId
+    ? `?replay=${encodeURIComponent(knockId)}`
+    : messageId
+      ? `?msg=${encodeURIComponent(messageId)}`
+      : "";
+  const fallbackUrl = roomCode ? `/r/${roomCode}${query}` : "/";
   const url = notif.navigate || payload.url || fallbackUrl;
 
   const options = {
@@ -44,6 +48,7 @@ self.addEventListener("push", (event) => {
       url,
       roomCode,
       knockId,
+      messageId,
     },
   };
 
@@ -79,6 +84,13 @@ self.addEventListener("notificationclick", (event) => {
               client.postMessage({
                 type: "REPLAY_KNOCK",
                 knockId: data.knockId,
+                roomCode: data.roomCode,
+              });
+            }
+            if (data.messageId) {
+              client.postMessage({
+                type: "SHOW_MESSAGE",
+                messageId: data.messageId,
                 roomCode: data.roomCode,
               });
             }

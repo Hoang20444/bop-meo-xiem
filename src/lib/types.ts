@@ -46,6 +46,20 @@ export interface CatInteractEvent {
   createdAt: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  roomCode: string;
+  senderSlot: MemberSlot;
+  senderName: string;
+  content: string;
+  kind: KnockKind;
+  createdAt: string;
+}
+
+export type ChatTimelineItem =
+  | { type: "message"; data: ChatMessage; createdAt: string }
+  | { type: "knock"; data: KnockEvent; createdAt: string };
+
 export interface RoomStatePayload {
   code: string;
   mode: "supabase" | "local";
@@ -249,4 +263,61 @@ export function formatKnockTime(iso: string): string {
   } catch {
     return "--:--";
   }
+}
+
+export function formatChatDateDivider(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const startOf = (dt: Date) =>
+      new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+    const diffDays = Math.round((startOf(now) - startOf(d)) / 86400000);
+    if (diffDays === 0) return "Hôm nay";
+    if (diffDays === 1) return "Hôm qua";
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    return `${dd}/${mm}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Auto-scale speech bubble display time from 3.5s (short) up to 9s (long message). */
+export function computeMessageBubbleDurationMs(content: string): number {
+  const len = content.trim().length;
+  return Math.max(3500, Math.min(9000, 3500 + len * 65));
+}
+
+/** Detect playful cat emotion from Vietnamese keywords & emojis in a chat message. */
+export function detectMessageMood(
+  content: string,
+): "happy" | "heart" | "sleep" | "surprised" | "incoming" {
+  const s = content.toLowerCase();
+  if (/(❤️|❤|💕|💖|💗|🥰|😘|thương|cảm ơn|iu |yêu |tốt bụng|dễ thương|cute|xinh)/.test(s)) {
+    return "heart";
+  }
+  if (/(haha|hihi|kaka|hehe|kk+|😂|🤣|😄|😁|😆|vui quá|mắc cười|xỉu|cười)/.test(s)) {
+    return "happy";
+  }
+  if (/(huhu|buồn|mệt|ngủ|chán|khóc|uể oải|😢|😭|😴|🥱|😪)/.test(s)) {
+    return "sleep";
+  }
+  if (/(\?!|!\?|ủa|hả|trời ơi|ơ kìa|gì vậy|sao thế|😱|😲|😮|🤯)/.test(s)) {
+    return "surprised";
+  }
+  return "incoming";
+}
+
+export function buildMessagePushCopy(
+  senderName: string,
+  content: string,
+  kind: KnockKind,
+): { title: string; body: string } {
+  const meta = KNOCK_KIND_MAP[kind];
+  const trimmed = content.trim();
+  const preview = trimmed.length > 120 ? `${trimmed.slice(0, 117)}…` : trimmed;
+  return {
+    title: `${senderName} nhắn (${meta.shortLabel})`,
+    body: preview,
+  };
 }
